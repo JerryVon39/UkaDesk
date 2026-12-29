@@ -255,11 +255,11 @@ namespace UkagakaBangumi
                     Item = first, ViewLabel = ReminderViewingUrl(active[first.WatchKey]) == null ? "查看番剧" : "去观看"
                 }, heading);
                 else SayChoices(new Line(message, 1), heading, new Choice("逐部处理", OpenReminderCenter));
-                PublishReminders(show, "TIARA · " + heading, message, true);
+                PublishReminders(show, "UkaDesk · " + heading, message, true);
                 return;
             }
 
-            PublishReminders(show, "TIARA · " + heading, message + "\n点通知或从托盘处理。", false, OpenReminderCenter);
+            PublishReminders(show, "UkaDesk · " + heading, message + "\n点通知或从托盘处理。", false, OpenReminderCenter);
         }
 
         void ShowSingleReminder(ReminderReviewRow row, string heading)

@@ -189,7 +189,7 @@ namespace UkagakaBangumi
                 ReminderQuiet(ReadReminderSettings(), UnixNow())) return;
             _newYearLetter.announced = true;
             if (!SaveState()) { _newYearLetter.announced = false; return; }
-            Notify("TIARA · 元旦来信", "会长，陪伴手账里有一封信。什么时候想读，什么时候来。");
+            Notify("UkaDesk · 元旦来信", "会长，陪伴手账里有一封信。什么时候想读，什么时候来。");
         }
 
         static List<string> ValidFavorites(List<string> lines)
@@ -442,7 +442,7 @@ namespace UkagakaBangumi
             _companionTab = tab;
             if (_companionWindow == null)
             {
-                _companionWindow = UtilityWindow("TIARA · 陪伴手账", out _companionContent);
+                _companionWindow = UtilityWindow("UkaDesk · 陪伴手账", out _companionContent);
                 _companionWindow.Closed += delegate
                 {
                     StopCompanionSpeech("已停止朗读。");
@@ -790,7 +790,7 @@ namespace UkagakaBangumi
             _chooseDuty = duty;
             if (_focusWindow == null)
             {
-                _focusWindow = UtilityWindow("TIARA · 专注与安静", out _focusContent);
+                _focusWindow = UtilityWindow("UkaDesk · 专注与安静", out _focusContent);
                 _focusWindow.Closed += delegate { _focusWindow = null; _focusContent = null; _focusStatus = null; };
                 RefreshFocus();
                 _focusWindow.Show();
@@ -946,7 +946,7 @@ namespace UkagakaBangumi
                 }
                 if (gain > 0) text += "\n好感 +" + gain;
                 if (!AmbientQuiet && !_reminderTrayOnly && ChatterCanSpeak) Say(new Line(text, 1), true);
-                else Notify(duty ? "TIARA · 值日结束" : "TIARA · 专注结束", text);
+                else Notify(duty ? "UkaDesk · 值日结束" : "UkaDesk · 专注结束", text);
             }
         }
     }

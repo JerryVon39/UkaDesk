@@ -106,7 +106,7 @@ namespace UkagakaBangumi
         {
             if (_quickMenuSettings != null) { _quickMenuSettings.Activate(); return; }
             StackPanel panel;
-            _quickMenuSettings = UtilityWindow("TIARA · 常用菜单", out panel);
+            _quickMenuSettings = UtilityWindow("UkaDesk · 常用菜单", out panel);
             _quickMenuSettings.Closed += delegate { _quickMenuSettings = null; };
             UtilityText(panel, "常用菜单", true);
             UtilityText(panel, "「我的排片」和「提醒中心」始终显示。每处可以另外固定 3 项常用菜单。");
@@ -161,7 +161,7 @@ namespace UkagakaBangumi
         void OpenGuessGame()
         {
             if (_guessWindow != null) { _guessWindow.Activate(); return; }
-            _guessWindow = UtilityWindow("TIARA · 猜数字", out _guessContent);
+            _guessWindow = UtilityWindow("UkaDesk · 猜数字", out _guessContent);
             _guessWindow.Closed += delegate { _guessWindow = null; _guessContent = null; };
             if (_guessTarget == 0) ResetGuessGame();
             else RenderGuessGame();

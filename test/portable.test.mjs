@@ -19,14 +19,14 @@ test('发行包使用全新库，配置/备份/撤销/生成台词都不泄露�
   await fs.copyFile(process.execPath, path.join(root, 'runtime', 'node.exe'));
   await fs.cp(path.join(source, 'assets/season-catalog'), path.join(root, 'assets/season-catalog'), { recursive: true });
   const secret = 'PRIVATE_FIXTURE_92726';
-  for (const rel of ['data/library.json', 'data/bgm.json', 'data/history.jsonl', 'data/history-2025.jsonl', 'data/talks.json', 'data/state.json', 'data/backups/2026-11-09/bgm.json', 'data/undo/step-1.json', 'ghost/master/basis.dic', 'ghost/master/today.json', 'ghost/master/words.txt', 'ghost-yaya/master/basis.dic', 'shell/custom/surfaces.json', 'tools/ImageTool.exe']) {
+  for (const rel of ['data/library.json', 'data/bgm.json', 'data/history.jsonl', 'data/history-2025.jsonl', 'data/talks.json', 'data/state.json', 'data/backups/2026-11-09/bgm.json', 'data/undo/step-1.json', 'ghost/master/basis.dic', 'ghost/master/today.json', 'ghost/master/words.txt', 'ghost-yaya/master/basis.dic', 'shell/custom/surfaces.json', 'assets/private/surface0.png', 'private-snapshots/preview.png', 'tools/ImageTool.exe']) {
     await fs.mkdir(path.dirname(path.join(root, rel)), { recursive: true });
     await fs.writeFile(path.join(root, rel), JSON.stringify({ secret }));
   }
   await fs.copyFile(path.join(source, 'ghost/master/descript.txt'), path.join(root, 'ghost/master/descript.txt'));
   await pack();
   const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json')));
-  const zip = readZip(await fs.readFile(path.join(root, `dist/TIARA-portable-${pkg.version}.zip`)));
+  const zip = readZip(await fs.readFile(path.join(root, `dist/UkaDesk-portable-${pkg.version}.zip`)));
   const allowed = ['data/library.json', 'data/settings.json', 'data/talks.json', 'data/today.json'];
   assert.deepEqual(zip.filter(x => x.name.startsWith('data/')).map(x => x.name).sort(), allowed.sort());
   assert.equal(zip.some(x => x.data.includes(Buffer.from(secret))), false);

@@ -162,7 +162,7 @@ namespace UkagakaBangumi
         {
             RecordQuickUse("notes");
             if (_notesWindow != null) { _notesWindow.Activate(); return; }
-            _notesWindow = UtilityWindow("TIARA · 桌面便条", out _notesContent);
+            _notesWindow = UtilityWindow("UkaDesk · 桌面便条", out _notesContent);
             _notesWindow.WindowStartupLocation = WindowStartupLocation.Manual;
             _notesWindow.Width = 356;
             _notesWindow.SizeChanged += delegate { PlaceNotes(); };
@@ -286,7 +286,7 @@ namespace UkagakaBangumi
             if (!CommitNoteChange(() => due.ForEach(note => note.NotifiedAt = now))) return;
             _nextNoteCheck = now + 15;
             string preview = due[0].Text.Length <= 100 ? due[0].Text : due[0].Text.Substring(0, 99) + "…";
-            Notify("TIARA · 便条到期", due.Count == 1 ? preview : due.Count + " 条便条到期，请打开桌面便条查看。");
+            Notify("UkaDesk · 便条到期", due.Count == 1 ? preview : due.Count + " 条便条到期，请打开桌面便条查看。");
             if (!_editingNote) RefreshNotes();
         }
 

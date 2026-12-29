@@ -14,7 +14,7 @@ const argv = process.argv.slice(2);
 const outIndex = argv.indexOf('--out');
 const isPrivate = argv.includes('--private-snapshot');
 const out = path.resolve(root, outIndex >= 0 ? argv[outIndex + 1] : isPrivate
-  ? `private-snapshots/TIARA-ssp-private-${cstParts().date}.zip` : `dist/TIARA-ssp-${VERSION}.zip`);
+  ? `private-snapshots/UkaDesk-ssp-private-${cstParts().date}.zip` : `dist/UkaDesk-ssp-${VERSION}.zip`);
 const inDist = path.relative(path.join(root, 'dist'), out);
 if (isPrivate && (!/private/i.test(path.basename(out)) ||
     (!path.isAbsolute(inDist) && !inDist.startsWith('..' + path.sep))))
@@ -45,7 +45,7 @@ const window = withReleaseStage(root, stage => {
   return sspSnapshotWindow(JSON.parse(fs.readFileSync(path.join(stage, 'ghost/master/today.json'), 'utf8')).date);
 }, { privateSnapshot: isPrivate });
 add('readme.txt', `charset,UTF-8
-TIARA · SSP 人格
+UkaDesk · TIARA 人格（SSP）
 
 安装
   · 把 ZIP 拖到 SSP，或把其中的 ghost、shell 两个目录解压到 SSP/ghost/${directory}/。

@@ -2,7 +2,7 @@
 /**
  * 生成网页面板用的图标（favicon / apple-touch-icon）
  *
- *   node tools/make_icon.mjs                 # 从 shell/master/surface0.png 裁脸，出 64 与 180
+ *   node tools/make_icon.mjs                 # 生成 UkaDesk 标记，输出 64 与 180 像素图标
  *   node tools/make_icon.mjs --from x.png --face 96,92,192,96
  *
  * 为什么自己做：项目零依赖，不想为了一个 64x64 的图标装 sharp。
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function parseArgs(argv) {
-  const a = { from: 'shell/master/surface0.png', face: null, out: 'panel', sizes: [64, 180] };
+  const a = { from: null, face: null, out: 'panel', sizes: [64, 180] };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--from') a.from = argv[++i];
@@ -177,9 +177,58 @@ export function roundCorners(dw, dh, data, bg = [14, 17, 22], radius = 0.22) {
   return data;
 }
 
-function main() {
-  const a = parseArgs(process.argv.slice(2));
-  const src = path.resolve(ROOT, a.from);
+/** UkaDesk 的圆角底、U 形对话框和圆点共用 36 × 36 设计坐标。 */
+export function brandIcon(size) {
+  const n = size * Math.max(1, Math.min(8, Math.ceil(1440 / size)));
+  const scale = n / 36;
+  const data = new Uint8Array(n * n * 4);
+  const violet = [0x54, 0x46, 0xba, 255], white = [255, 255, 255, 255], pink = [255, 196, 220, 255];
+  for (let y = 0; y < n; y++) {
+    const dy = Math.max(0, Math.abs((y + 0.5) / scale - 18) - 7);
+    for (let x = 0; x < n; x++) {
+      const dx = Math.max(0, Math.abs((x + 0.5) / scale - 18) - 7);
+      if (dx * dx + dy * dy <= 100) data.set(violet, (y * n + x) * 4);
+    }
+  }
+
+  // 各线段使用圆头，端点重合时自然形成圆角。零长度的线段画成圆点。
+  function stroke(x0, y0, x1, y1, r = 1.5, color = white) {
+    const dx = x1 - x0, dy = y1 - y0, length2 = dx * dx + dy * dy || 1;
+    const left = Math.floor((Math.min(x0, x1) - r) * scale);
+    const top = Math.floor((Math.min(y0, y1) - r) * scale);
+    for (let y = top; y < (Math.max(y0, y1) + r) * scale; y++) {
+      for (let x = left; x < (Math.max(x0, x1) + r) * scale; x++) {
+        const u = (x + 0.5) / scale - x0, v = (y + 0.5) / scale - y0;
+        const t = Math.max(0, Math.min(1, (u * dx + v * dy) / length2));
+        if ((u - t * dx) ** 2 + (v - t * dy) ** 2 <= r * r) data.set(color, (y * n + x) * 4);
+      }
+    }
+  }
+
+  let x = 9, y = 10;
+  function line(tx, ty) {
+    stroke(x, y, tx, ty);
+    x = tx; y = ty;
+  }
+  line(9, 19);
+  // 左侧三次贝塞尔曲线和右侧二次贝塞尔曲线。
+  for (let i = 1; i <= 24; i++) {
+    const t = i / 24, s = 1 - t;
+    line(9 * s ** 3 + 27 * s * s * t + 36 * s * t * t + 16 * t ** 3,
+      19 * s ** 3 + 69 * s * s * t + 75 * s * t * t + 25 * t ** 3);
+  }
+  line(17, 25); line(17, 29); line(23, 24);
+  for (let i = 1; i <= 24; i++) {
+    const t = i / 24, s = 1 - t;
+    line(23 * s * s + 54 * s * t + 27 * t * t, 24 * s * s + 44 * s * t + 18 * t * t);
+  }
+  line(27, 10);
+  stroke(18, 12, 18, 12, 3, pink);
+  return resize({ w: n, h: n, data }, 0, 0, n, n, size, size);
+}
+
+function customIcon(a) {
+  const src = path.resolve(ROOT, a.from || 'shell/master/surface0.png');
   const img = decodePng(fs.readFileSync(src));
   const face = a.face || [96, 92, 192, 96]; // faces.json 的 face 区域，画布 384x576
   let sx, sy, sw, sh;
@@ -199,17 +248,23 @@ function main() {
   if (sx + sw > img.w) sw = img.w - sx;
   if (sy + sh > img.h) sh = img.h - sy;
 
+  console.log('[make_icon] 源 ' + path.relative(ROOT, src) + ' 头像区 ' + face.join(','));
+  return size => roundCorners(size, size, resize(img, sx, sy, sw, sh, size, size));
+}
+
+function main() {
+  const a = parseArgs(process.argv.slice(2));
+  const render = a.from || a.face ? customIcon(a) : brandIcon;
+  if (render === brandIcon) console.log('[make_icon] UkaDesk');
   const outDir = path.resolve(ROOT, a.out);
   fs.mkdirSync(outDir, { recursive: true });
   const written = [];
   for (const size of a.sizes) {
-    const px = resize(img, sx, sy, sw, sh, size, size);
-    roundCorners(size, size, px);
+    const px = render(size);
     const file = path.join(outDir, size === 180 ? 'icon-180.png' : `icon-${size}.png`);
     fs.writeFileSync(file, encodePng(size, size, px));
     written.push(path.relative(ROOT, file) + ' (' + size + 'x' + size + ')');
   }
-  console.log('[make_icon] 源 ' + path.relative(ROOT, src) + ' 头像区 ' + face.join(','));
   for (const w of written) console.log('  → ' + w);
 }
 

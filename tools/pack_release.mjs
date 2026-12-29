@@ -7,7 +7,7 @@ import { VERSION } from '../lib/version.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = `dist/v${VERSION}`;
-const expected = [`TIARA-portable-${VERSION}.zip`, `TIARA-ssp-${VERSION}.zip`];
+const expected = [`UkaDesk-portable-${VERSION}.zip`, `UkaDesk-ssp-${VERSION}.zip`];
 const run = (tool, ...args) => execFileSync(process.execPath, [path.join(root, tool), ...args],
   { cwd: root, windowsHide: true, stdio: 'inherit' });
 if (!process.argv.includes('--check')) {

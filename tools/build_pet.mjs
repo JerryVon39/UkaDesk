@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * tools/build_pet.mjs — 用系统自带的 csc.exe 编译桌面版TIARA（WPF，无需 .NET SDK）
+ * tools/build_pet.mjs — 用系统自带的 csc.exe 编译桌面版UkaDesk（WPF，无需 .NET SDK）
  *
  *   node tools/build_pet.mjs
  *

@@ -1626,7 +1626,7 @@ async function apiHistoryBrowse(req, res) {
   });
   if (params.get('download') === '1') {
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="TIARA-watch-history.jsonl"', 'Cache-Control': 'no-store' });
+      'Content-Disposition': 'attachment; filename="UkaDesk-watch-history.jsonl"', 'Cache-Control': 'no-store' });
     return res.end(rows.length ? rows.map(row => JSON.stringify(row)).join('\n') + '\n' : '');
   }
   const located = record ? rows.findIndex(row => row.history_id === record) : -1;
@@ -1933,7 +1933,7 @@ async function apiPrivateSsp(req, res) {
     if (plan.revision !== body.revision)
       return { code: 409, error: '番库、设置或日期已变动，请重新预览私人快照' };
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiara-ssp-export-'));
-    const name = 'TIARA-ssp-private-' + plan.from + '.zip';
+    const name = 'UkaDesk-ssp-private-' + plan.from + '.zip';
     const file = path.join(directory, name);
     try {
       await new Promise((resolve, reject) => {
@@ -2817,7 +2817,7 @@ function calendarEvents(lib, plan, { since, length, kind, settings, alarmMin, pe
         date: day.date,
         time: r.time_cst,
         summary: `${r.name_cn || r.id}${typeof r.ep_expected === 'number' ? ` 第${r.ep_expected}话` : ''}`,
-        description: 'TIARA · 开播排期（含手动时刻和临时改期） · 北京时间 UTC+8',
+        description: 'UkaDesk · 开播排期（含手动时刻和临时改期） · 北京时间 UTC+8',
         ...alarmFields(r.id, day.date, r.time_cst),
       });
     }
@@ -2828,7 +2828,7 @@ function calendarEvents(lib, plan, { since, length, kind, settings, alarmMin, pe
         const { date, hour, minute } = cstParts(new Date(at));
         const time = pad2(hour) + ':' + pad2(minute);
         events.push({ uid: `catchup-${date}-${slot.id}@tiara.local`, date, time,
-          summary: '补番 · ' + slot.name, description: 'TIARA · 个人补番提醒 · 北京时间 UTC+8',
+          summary: '补番 · ' + slot.name, description: 'UkaDesk · 个人补番提醒 · 北京时间 UTC+8',
           ...alarmFields(slot.id, date, time) });
       }
     }
@@ -2925,7 +2925,7 @@ async function apiExport(req, res) {
   const settings = await readSettings();
 
   if (fmt === 'md') {
-    const lines = ['# TIARA的本周番组', '', `> 生成于 ${cstParts(now).date} ${pad2(cstParts(now).hour)}:${pad2(cstParts(now).minute)}（CST）`, ''];
+    const lines = ['# UkaDesk的本周番组', '', `> 生成于 ${cstParts(now).date} ${pad2(cstParts(now).hour)}:${pad2(cstParts(now).minute)}（CST）`, ''];
     for (const day of plan) {
       lines.push(`## ${day.date}（${'一二三四五六日'[day.weekday - 1]}）`, '');
       lines.push('| 时间 | 番名 | 话 |', '| --- | --- | --- |');
@@ -2951,7 +2951,7 @@ async function apiExport(req, res) {
     'Content-Disposition': `attachment; filename="tiara-${start}.ics"`,
     ...corsHeaders(req),
   });
-  return res.end(buildIcs(events, { now, calName: 'TIARA 的排片和提醒', durationMin: 30, alarmMin, includeAlarm: alarm !== '0' }));
+  return res.end(buildIcs(events, { now, calName: 'UkaDesk 的排片和提醒', durationMin: 30, alarmMin, includeAlarm: alarm !== '0' }));
 }
 
 function catchupWeekFromRows(rows, settings, now) {
@@ -3611,7 +3611,7 @@ async function startPanel() {
     if (running) {
       const url = `http://127.0.0.1:${running.port}`;
       logLine('info', `已在运行（pid ${running.pid}${running.version ? ' v' + running.version : ''}）→ ${url}，本次不重复启动`);
-      console.log(`TIARA 已经在跑了：${url}`);
+      console.log(`UkaDesk 已经在跑了：${url}`);
       console.log('（要再起一份，用 --port 7790 指定别的端口）');
       if (!NO_PORTFILE) await writeFileAtomic(panelPortFile(ROOT), String(running.port), { encoding: 'utf8' });
       return false;
@@ -3626,7 +3626,7 @@ async function startPanel() {
   }
   const actualPort = await listenWithFallback(PORT);
   PORT = actualPort;
-  logLine('info', `TIARA ${VERSION} 面板 → http://127.0.0.1:${PORT}`);
+  logLine('info', `UkaDesk ${VERSION} 面板 → http://127.0.0.1:${PORT}`);
   logLine('info', '数据源: data/library.json   台词: data/talks.json   立绘: shell/master/');
   // 桌宠右键「打开网页番组表」靠这个文件找端口（自动回退后也是真值）
   try {

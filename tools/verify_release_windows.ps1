@@ -13,8 +13,8 @@ $manifestPath = (Resolve-Path -LiteralPath $Manifest).Path
 $previousPath = (Resolve-Path -LiteralPath $PreviousZip).Path
 $releaseDir = Split-Path -Parent $manifestPath
 $files = (Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json).files
-$portable = $files | Where-Object { $_.path -match '^TIARA-portable-\d+\.\d+\.\d+\.zip$' }
-$ssp = $files | Where-Object { $_.path -match '^TIARA-ssp-\d+\.\d+\.\d+\.zip$' }
+$portable = $files | Where-Object { $_.path -match '^(?:UkaDesk|TIARA)-portable-\d+\.\d+\.\d+\.zip$' }
+$ssp = $files | Where-Object { $_.path -match '^(?:UkaDesk|TIARA)-ssp-\d+\.\d+\.\d+\.zip$' }
 if ($PortableOnly) {
     if (@($files).Count -ne 1 -or @($portable).Count -ne 1) { throw 'Expected a portable-only release manifest.' }
     if ($SspRoot -or $YayaMaster) { throw 'SSP arguments are unavailable in portable-only mode.' }

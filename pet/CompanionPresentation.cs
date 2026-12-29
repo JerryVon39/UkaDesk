@@ -124,7 +124,7 @@ namespace UkagakaBangumi
         {
             if (_dialogueWindow != null) { _dialogueWindow.Activate(); return; }
             StackPanel body;
-            _dialogueWindow = UtilityWindow("TIARA · 双角色对白试演", out body);
+            _dialogueWindow = UtilityWindow("UkaDesk · 双角色对白试演", out body);
             _dialogueWindow.Closed += delegate { _dialogueWindow = null; _dialogueCards = null; };
             UtilityText(body, "排片簿的一格", true);
             var mode = new WrapPanel { Margin = new Thickness(0, 0, 0, 7) };

@@ -1,7 +1,7 @@
 /**
  * tools/pack_portable.mjs —— 解压后可直接运行桌宠和网页服务的 Windows 便携包。
  *
- *   node tools/pack_portable.mjs              # → dist/TIARA-portable-<version>.zip
+ *   node tools/pack_portable.mjs              # → dist/UkaDesk-portable-<version>.zip
  *   node tools/pack_portable.mjs --out x.zip
  *   node tools/pack_portable.mjs --no-pet     # 不塞 pet/Pet.exe（只想要网页版）
  *
@@ -9,7 +9,7 @@
  *   pet/Pet.exe             桌宠本体（已编译）
  *   runtime/node.exe        用 tools/fetch_runtime.mjs 准备的必带运行时
  *   server.mjs + lib/ + panel/ + tools/ + ghost/ + shell/ + data/ + test/
- *   启动TIARA.bat / 打开番组表.bat / 停止TIARA.bat
+ *   启动UkaDesk.bat / 打开番组表.bat / 停止UkaDesk.bat
  *   README.md / 安装说明.txt
  *
  * 不塞：cache/（都是临时文件）、.git/、dist/、runtime 之外的 exe、node_modules。
@@ -30,7 +30,7 @@ const outIdx = argv.indexOf('--out');
 const NO_PET = has('--no-pet');
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const OUT = path.resolve(ROOT, outIdx >= 0 ? argv[outIdx + 1] : `dist/TIARA-portable-${pkg.version}.zip`);
+const OUT = path.resolve(ROOT, outIdx >= 0 ? argv[outIdx + 1] : `dist/UkaDesk-portable-${pkg.version}.zip`);
 const nodeExe = path.join(ROOT, 'runtime', 'node.exe');
 const petExe = path.join(ROOT, 'pet', 'Pet.exe');
 if (!fs.existsSync(nodeExe)) {
@@ -49,11 +49,11 @@ execFileSync(process.execPath, [path.join(ROOT, 'tools/check_season_catalog.mjs'
 
 /** 目录白名单：只有这些目录会被整目录带走 */
 const DIRS = [
-  'lib', 'panel', 'tools', 'test', 'assets',
+  'lib', 'panel', 'tools', 'test', 'assets/season-catalog',
 ];
 /** 根目录下的散文件 */
 const FILES = [
-  'server.mjs', 'package.json', 'README.md', '启动TIARA.bat', '打开番组表.bat', '停止TIARA.bat',
+  'server.mjs', 'package.json', 'README.md', '启动UkaDesk.bat', '打开番组表.bat', '停止UkaDesk.bat', '启动TIARA.bat', '停止TIARA.bat',
   'ghost/master/descript.txt', 'docs/DEVELOPMENT.md', 'docs/CHANGELOG.md', 'docs/PERSONA-TRIAL.md',
   'docs/VALIDATION-v0.78.3.md',
   'docs/images/panel.png', 'docs/images/pet-menu.png',
@@ -111,15 +111,15 @@ if (!NO_PET) {
 
 files.push({ name: 'runtime/node.exe', data: fs.readFileSync(nodeExe) });
 
-const guide = `TIARA 便携版 v${pkg.version}
+const guide = `UkaDesk 便携版 v${pkg.version}
 =====================================
 
 一、怎么用
   1) 解压整个压缩包到可写目录，支持中文和空格。
-  2) 双击 pet/Pet.exe 或「启动TIARA.bat」。桌宠会在后台启动网页服务。
+  2) 双击 pet/Pet.exe 或「启动UkaDesk.bat」。桌宠会在后台启动网页服务。
      从右键菜单或托盘点「打开网页番组表」即可使用。
   3) 「打开番组表.bat」也能单独开面板。桌宠会复用这个安装目录已经在跑的服务。
-  4) 退出桌宠会结束由桌宠启动的服务。「停止TIARA.bat」可退出本目录的桌宠和服务。
+  4) 退出桌宠会结束由桌宠启动的服务。「停止UkaDesk.bat」可退出本目录的桌宠和服务。
 
 二、需要装什么
   不需要安装 Node.js。包内带 runtime/node.exe（${runtimeVersion}），请和桌宠一起保留。

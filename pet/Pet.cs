@@ -1,4 +1,4 @@
-// TIARA · 桌面番组管家（纯本地 WPF 桌宠）
+// UkaDesk · 桌面番组管家（纯本地 WPF 桌宠）
 //
 // 编译（.NET Framework 自带 csc，无需 SDK）：
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:pet\Pet.exe ^
@@ -390,7 +390,7 @@ namespace UkagakaBangumi
             ResizeMode = ResizeMode.NoResize;
             Width = ScaledW;
             Height = ScaledH + 12;
-            Title = "TIARA · 番组管家";
+            Title = "UkaDesk · 伪春菜桌面伙伴";
 
             _statePath = Path.Combine(_root, "data", "state.json");
             LoadState();          // 先读尺寸，菜单勾选和窗口大小才能对
@@ -1196,7 +1196,7 @@ namespace UkagakaBangumi
             }
 
             int todayCount = I("count");
-            menu.Items.Add(Head("TIARA  ·  今日提醒 " + todayCount + " 部",
+            menu.Items.Add(Head("UkaDesk  ·  今日提醒 " + todayCount + " 部",
                 SystemParameters.HighContrast ? SystemColors.MenuTextBrush : new SolidColorBrush(Color.FromRgb(0x16, 0x73, 0x9D)), 12, true));
             menu.Items.Add(new Separator());
             menu.Items.Add(PetMenuAction("pet-schedule", ScheduleMenuLabel, () => RunQuickAction("schedule")));
@@ -1258,7 +1258,7 @@ namespace UkagakaBangumi
                 Item("查看服务日志", (s, e) => OpenFolder("cache", "server.log"))));
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("隐藏到托盘", (s, e) => HideToTray()));
-            menu.Items.Add(Item("退出 TIARA", (s, e) => BeginQuit()));
+            menu.Items.Add(Item("退出 UkaDesk", (s, e) => BeginQuit()));
             ContextMenu = menu;
         }
 
@@ -3917,7 +3917,7 @@ namespace UkagakaBangumi
                 bool bubble = ReminderCanSpeak;
                 if (bubble) SayChoices(new Line(message, 1), "测试提醒");
                 PublishReminders(new[] { new ReminderCandidate { Test = true, Key = "test|" + id, At = at - 12,
-                    FireAt = at - 12, Name = "测试提醒" } }, "TIARA · 测试提醒", message, bubble);
+                    FireAt = at - 12, Name = "测试提醒" } }, "UkaDesk · 测试提醒", message, bubble);
                 WritePetCache("reminder-test-result.json", new { id = Str(idValue) });
             }
             catch (Exception ex) { Log("test reminder: " + ex.Message); }
@@ -4613,7 +4613,7 @@ namespace UkagakaBangumi
         void ShowProgressFeedback(string message, int face, params Choice[] choices)
         {
             if (IsVisible) SayWithChoices(new Line(message, face), choices);
-            else Notify("TIARA · 观看进度", message);
+            else Notify("UkaDesk · 观看进度", message);
         }
 
         void ScheduleFeedback(string message)
@@ -4823,7 +4823,7 @@ namespace UkagakaBangumi
 
                 _tray = new System.Windows.Forms.NotifyIcon
                 {
-                    Text = "TIARA · 番组管家",
+                    Text = "UkaDesk · 伪春菜桌面伙伴",
                     Visible = true,
                     ContextMenuStrip = menu,
                     Icon = BuildTrayIcon()
@@ -4893,7 +4893,7 @@ namespace UkagakaBangumi
                 if (!promoted.Contains(key)) desktop.DropDownItems.Add(TrayAction(key));
             menu.Items.Add(desktop);
             if (IsVisible) menu.Items.Add("隐藏到托盘", null, delegate { HideToTray(); });
-            menu.Items.Add("退出 TIARA", null, delegate { ShowFromTray(); BeginQuit(); });
+            menu.Items.Add("退出 UkaDesk", null, delegate { ShowFromTray(); BeginQuit(); });
         }
 
         /// <summary>系统通知：后台时不至于错过，点一下就回到她旁边</summary>
@@ -4920,7 +4920,7 @@ namespace UkagakaBangumi
         System.Drawing.Icon BuildTrayIcon()        {
             try
             {
-                string p = Path.Combine(_root, "shell", "master", "surface0.png");
+                string p = Path.Combine(_root, "panel", "icon-64.png");
                 if (File.Exists(p))
                 {
                     using (var bmp = new System.Drawing.Bitmap(p))
@@ -5029,14 +5029,14 @@ namespace UkagakaBangumi
         void OpenAutostartSettings()
         {
             StackPanel content;
-            var win = UtilityWindow("TIARA · 开机自启", out content);
+            var win = UtilityWindow("UkaDesk · 开机自启", out content);
             var current = ExePath();
             var registered = AutostartPath();
             UtilityText(content, "自启指向：" + (registered ?? "未开启"), true);
             UtilityText(content, "当前版本：" + current);
             bool same = string.Equals(registered, current, StringComparison.OrdinalIgnoreCase);
             if (registered != null && !same)
-                UtilityText(content, File.Exists(registered) ? "开机会打开另一份 TIARA。" : "旧路径已不存在，开机时找不到 TIARA。");
+                UtilityText(content, File.Exists(registered) ? "开机会打开另一份 UkaDesk。" : "旧路径已不存在，开机时找不到 UkaDesk。");
             var actions = new WrapPanel();
             content.Children.Add(actions);
             var status = ScheduleText("", 13, ScheduleMuted);

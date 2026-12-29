@@ -219,7 +219,7 @@ namespace UkagakaBangumi
         {
             if (_appearanceWindow != null) { _appearanceWindow.Activate(); return; }
             StackPanel panel;
-            var win = UtilityWindow("TIARA · 换装与显示", out panel);
+            var win = UtilityWindow("UkaDesk · 换装与显示", out panel);
             _appearanceWindow = win;
             win.Closed += delegate { _appearanceWindow = null; };
             win.Width = 460;

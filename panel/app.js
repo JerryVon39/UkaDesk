@@ -1,4 +1,4 @@
-/* TIARA 面板脚本（从 index.html 拆出，v0.26.1）。
+/* UkaDesk 面板脚本（从 index.html 拆出，v0.26.1）。
  * 经典脚本：桌宠在没有服务时会用 file:// 打开面板，type="module" 会被 CORS 拦死。
  */
 (function () {
@@ -297,7 +297,7 @@
    * 端口从 /api/health 取（服务可能回退到 7789/7790），拿不到就不提端口。
    */
   function offlineNote(e) {
-    var msg = '连不上本机 TIARA 后台。请打开桌宠或「打开番组表.bat」，然后重试。';
+    var msg = '连不上本机 UkaDesk 后台。请打开桌宠或「打开番组表.bat」，然后重试。';
     showNetbar(msg + '　点右边「重试」');
     return fetch('/api/health', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
@@ -317,7 +317,7 @@
         CLOCK = STATE.settings?.clock || '30h';
         if (STATE.recovery?.read_only) showNetbar(STATE.recovery.message);
         else hideNetbar();
-        $('#footHint').textContent = 'TIARA · 本地番库 · 在追 ' + num(STATE.watching_count) + ' 部';
+        $('#footHint').textContent = 'UkaDesk · 本地番库 · 在追 ' + num(STATE.watching_count) + ' 部';
         try {
           render();
           loadOriginal();
@@ -758,7 +758,7 @@
       var url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
       var link = document.createElement('a');
       link.href = url;
-      link.download = 'TIARA-番库导入模板.csv';
+      link.download = 'UkaDesk-番库导入模板.csv';
       link.click();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     };
@@ -1188,7 +1188,7 @@
       '<h3>放送日历</h3><small>北京时间</small></div>' + scheduleWeekIndex(buckets) +
       '<p id="weekScheduleStatus" class="schedule-side-note" role="status">' + esc(originalWarning) + '</p></section>' +
       '<section class="schedule-section"><div class="schedule-section-head"><h3>观看统计</h3></div>' + totals + '</section>' +
-      '<section class="schedule-section schedule-companion"><div class="schedule-section-head"><h3>TIARA 说</h3>' +
+      '<section class="schedule-section schedule-companion"><div class="schedule-section-head"><h3>伙伴说</h3>' +
       '<button type="button" id="sayBtn" class="schedule-link">再说一句</button></div>' +
       '<p id="sayText">' + esc(STATE.summary || '') + '</p>' + (STATE.quote ? '<small>' + esc(STATE.quote) + '</small>' : '') + '</section></aside>';
   }
@@ -1520,7 +1520,7 @@
 
   function scheduleErrorText(error) {
     return error.status === 404
-      ? '网页服务版本较旧，请退出 TIARA 后重新打开，再刷新网页。'
+      ? '网页服务版本较旧，请退出 UkaDesk 后重新打开，再刷新网页。'
       : '原播周档暂时无法读取，请稍后重试。';
   }
 
@@ -4246,7 +4246,7 @@
         review(result);
       }).catch(function () {
         if (request === id && marker.isConnected) {
-          marker.textContent = '本机面板后台未响应。启动 TIARA 后可在这里重试。';
+          marker.textContent = '本机面板后台未响应。启动 UkaDesk 后可在这里重试。';
           cancel.textContent = '返回选项';
           cancel.disabled = false;
           cancel.onclick = options;
@@ -4520,7 +4520,7 @@
     setCover(coverSaved);
     function openMigration() {
       openDlg('升级与换机',
-        '<p>把番库、观看历史、偏好和陪伴记忆迁到另一份 TIARA。Bangumi 令牌和代理凭据需要在新安装里重新填写。</p>' +
+        '<p>把番库、观看历史、偏好和陪伴记忆迁到另一份 UkaDesk。Bangumi 令牌和代理凭据需要在新安装里重新填写。</p>' +
         '<div id="startupPathNote" class="note" role="status">正在核对开机自启路径…</div>' +
         '<fieldset><legend>随备份导出</legend><label><input type="checkbox" id="backupNotes"> 桌面便条</label> ' +
         '<label><input type="checkbox" id="backupAppearance"> 桌宠外观与聊天偏好</label> ' +
@@ -4735,7 +4735,7 @@
           var url = URL.createObjectURL(new Blob([fileText], { type: 'application/json' }));
           var link = document.createElement('a');
           link.href = url;
-          link.download = 'TIARA-备份-' + new Date(result.migration.created_at || Date.now()).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) + '.json';
+          link.download = 'UkaDesk-备份-' + new Date(result.migration.created_at || Date.now()).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) + '.json';
           link.click();
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
         }).catch(function (error) { if (message.isConnected) toast(error.message || '导出失败，请检查番库和观看历史'); })
@@ -4905,7 +4905,7 @@
     $('#settingsNav').onclick = openSettingsNav;
 
     function openReleaseInfo() {
-      var publicPage = 'https://github.com/JerryVon39/TIARA/releases';
+      var publicPage = 'https://github.com/JerryVon39/UkaDesk/releases';
       var installed = STATE?.server?.version;
       openDlg('检查更新', '<p id="releaseStatus" role="status">' + (installed ? '当前 v' + esc(installed) + '。' : '') +
         '正在查询 GitHub…</p><div id="releasePackages"></div>' +
@@ -4955,7 +4955,7 @@
           var url = URL.createObjectURL(blob);
           var link = document.createElement('a');
           link.href = url;
-          link.download = 'TIARA-ssp-private-' + plan.from + '.zip';
+          link.download = 'UkaDesk-ssp-private-' + plan.from + '.zip';
           link.click();
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
           status.textContent = '已生成私人快照，覆盖 ' + plan.from + ' 至 ' + plan.to + '。';

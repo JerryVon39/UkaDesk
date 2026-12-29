@@ -1,4 +1,4 @@
-# TIARA 开发文档
+# UkaDesk 开发文档
 
 从源码运行需要 Node.js 18 或更新版本。编译 Windows 桌宠需要 Windows 上的 .NET Framework 4.x。使用便携包的读者可以先看[用户指南](../README.md)。
 
@@ -8,7 +8,7 @@
 - 改动桌宠后运行 `node tools/build_pet.mjs`。运行 `node tools/ci.mjs` 检查脚本、测试和文档版本。
 - 发布时先运行 `node tools/fetch_runtime.mjs` 准备运行时，再运行 `npm run pack`。脚本编译桌宠，从空番库生成两个公开包，在 `dist/v<版本>/` 校验 SHA-256；可用 `node tools/pack_release.mjs --check` 复查。公开台词模板在 `tools/release/talks.json`。
 
-面向 `main` 的 PR 和合并后的 `main` 都运行 Windows release candidate。它从干净检出运行 CI 和 Edge 检查，构建便携包、公开 SSP 包与 `manifest.json`，并用校验过的 v0.59.0 便携包做无系统 Node.js 的升级测试。手动运行可指定其它公开迁移基线。发布取合并后通过检查的同一提交，三个文件一起上传。
+面向 `main` 的 PR 和合并后的 `main` 都运行 Windows release candidate。它从干净检出运行 CI 和 Edge 检查，构建便携包、公开 SSP 包与 `manifest.json`，并用校验过的 v0.73.1 便携包做无系统 Node.js 的升级测试。手动运行可指定其它公开迁移基线。发布取合并后通过检查的同一提交，三个文件一起上传。
 
 发布前在交互式 Windows 中运行 `tools/verify_release_windows.ps1`，传入 `-Manifest`、`-PreviousZip`、`-SspRoot` 和 `-YayaMaster`。SSP 路径指一份已完成引导的独立 SSP 测试环境，YAYA 路径下应有 `yaya.dll` 和 `yaya_base`。脚本在临时目录解压、写入样例进度、验证迁移和 SSP 启动。双屏混合缩放另走交互验收。
 
@@ -16,9 +16,9 @@
 
 ```
 伪春菜/
-├─ 启动TIARA.bat           # 启动桌宠，由桌宠在后台启动网页服务
+├─ 启动UkaDesk.bat           # 启动桌宠，由桌宠在后台启动网页服务
 ├─ 打开番组表.bat         # 起服务（已在跑就复用）→ 开浏览器
-├─ 停止TIARA.bat           # 关桌宠 + 关服务
+├─ 停止UkaDesk.bat           # 关桌宠 + 关服务
 ├─ server.mjs             # 本地 HTTP 服务（零依赖）
 ├─ lib/
 │  ├─ today.mjs           # 唯一的时间/排片计算逻辑（纯函数，可单独 import）
@@ -355,7 +355,7 @@ node server.mjs --port 7860 --no-portfile  :: 临时实例：只服务，不改�
 
 服务只监听 `127.0.0.1`，不联网。
 
-**同一份数据只跑一个服务**：不带 `--port` 启动时，先探 `cache/panel_port.txt` 和 `7788–7799` 上有没有活着的 TIARA（`/api/health` 里带 `app: "tiara"`），有就直接打印地址退出，不会再多起一个。要刻意起第二份（换端口看不同的库）就加 `--port`。
+**同一份数据只跑一个服务**：不带 `--port` 启动时，先探 `cache/panel_port.txt` 和 `7788–7799` 上有没有活着的 UkaDesk（`/api/health` 里带 `app: "tiara"`），有就直接打印地址退出，不会再多起一个。要刻意起第二份（换端口看不同的库）就加 `--port`。
 
 **端口回退**：`--port` 给的那个端口被别的程序占了，会从它往后试最多 12 个，把真正在听的端口写进 `cache/panel_port.txt`。桌宠右键「打开网页面板」和 `打开番组表.bat` 都只认这个文件，所以 7788 被别人占着也不会打开错的页面。
 
@@ -370,7 +370,7 @@ node server.mjs --port 7860 --no-portfile  :: 临时实例：只服务，不改�
 | 顶栏 | 标题、日期、`待看 N`（有落后才出现）、搜索框、`30h / 24h` 制式切换、`同步` |
 | 页签栏 | 本周 / 今天 / 本季 / 番库（键盘 `1` `2` `3` `4`） |
 | **本周** 页 | 七列周历板，一天一列：天头 `周X · 今天 · N 部`；一部一张卡（封面 + 时刻 + 名字 + 进度条 + 悬停出的 `−` `+` `×`）。今天那列带红色描边，**当前时间已过**的时刻标红 |
-| **今天** 页 | 左：`今天放送` 宽行表（封面 / 时刻 / 番名 / 进度 / 操作）+ `接下来` 三天卡片；右：`在追 N`、`待补完`、`这周`（本周 / 累计 / 连续天 + 近 14 天柱图）、`TIARA说`、`今日一句` |
+| **今天** 页 | 左：`今天放送` 宽行表（封面 / 时刻 / 番名 / 进度 / 操作）+ `接下来` 三天卡片；右：`在追 N`、`待补完`、`这周`（本周 / 累计 / 连续天 + 近 14 天柱图）、`伙伴说`、`今日一句` |
 | **本季** 页 | 六列真表格 `勾选 / 封面 / 番名(+首播日·标签) / 话数 / 评分 / 状态·时刻`，按放送日分组；详见 8.3 |
 | **番库** 页 | 查看暂停中和已归档的番剧，按番名搜索，打开详情或恢复到在追 |
 | 底栏 | `备份与恢复`、`导出日历`、`导出周表`、`Bangumi 账号`、`桌宠称呼`、`提醒设置`、`诊断`、`桌宠尺寸`、`封面`和`主题` |
@@ -524,7 +524,7 @@ node tools/pack_ssp.mjs
 node tools/pack_ssp.mjs --private-snapshot
 ```
 
-- 默认输出 `dist/TIARA-ssp-<版本>.zip`，用空番库。需要 `yaya.dll`（Tc608-3 或兼容版本）和 SHIORIES 的 `dic/system/yaya_base` 目录。
+- 默认输出 `dist/UkaDesk-ssp-<版本>.zip`，用空番库。需要 `yaya.dll`（Tc608-3 或兼容版本）和 SHIORIES 的 `dic/system/yaya_base` 目录。
 - 把 ZIP 拖入 SSP，或把包内的 `ghost/` 和 `shell/` 解到 `SSP/ghost/tiara-yaya/`。DLL 放在该人格的 `ghost/master/`，系统字典放在 `ghost/master/yaya_base/`。下载地址见包内 `readme.txt`。
 - 包沿用原 YAYA 版的人格名称和目录，可原位更新。若 SSP 中还装有旧里々人格，可从 SSP 卸载 `tiara-satori`。
 - 自用才运行 `--private-snapshot`，从本机番库生成快照到 `private-snapshots/`。它带排片和称呼但不读 Bangumi 配置，不可输出到公开的 `dist/`。重新生成后可重载自己的 SSP 人格。
@@ -559,11 +559,11 @@ SSP 的案件簿按快照展示。观看进度在桌宠或网页面板记录。
 | `node tools/check_faces.mjs` | 校验 `shell/master/faces.json`（图层、尺寸、区域越界、别名） | `--json` |
 | `node tools/clean_cache.mjs` | 清 `cache/`（浏览器临时 profile、旧截图） | `--dry-run` `--all` `--keep-audit-days 7` |
 | `node tools/restore_library.mjs` | 从备份恢复番组库 | `--list` `--latest` `--name library-….json` `--check-only` |
-| `node tools/pack_portable.mjs` | 打便携包 `dist/TIARA-portable-<版本>.zip` | `--no-pet`（不带桌宠）`--out` |
+| `node tools/pack_portable.mjs` | 打便携包 `dist/UkaDesk-portable-<版本>.zip` | `--no-pet`（不带桌宠）`--out` |
 | `node tools/sync_docs.mjs` | 把 `package.json` 的版本号与 `docs/CHANGELOG.md` 里那一条的日期写进 README | `--check`（不一致就退出码 1） |
 | `node tools/check_panel_ui.mjs` | 真浏览器点一遍面板（换制式 / 切页签 / 改尺寸 / 记一话 / 行内追番 / 提示条 / 键盘 / 主题 / 待看） | 需要 Edge |
 | `node tools/fetch_runtime.mjs` | 把本机 `node.exe` 复制进 `runtime/`，让用户不必装 Node | `--from "C:\Program Files\nodejs\node.exe"` |
-| `node tools/rename.mjs` | 全项目改名（默认 dry-run） | `--to TIARA` `--apply` |
+| `node tools/rename.mjs` | 历史工具，不能用于迁移现有项目 | `--to UkaDesk` `--apply` |
 | `node tools/switch_shell.mjs` | 列 / 切立绘组 | `node tools/switch_shell.mjs tiara2` |
 | `node tools/import_shell.mjs` | 导入外部立绘 | `--from` `--to` `--map` `--crop` `--credit` |
 | `node tools/build_shell.mjs` | ComfyUI 原图 → shell PNG | `--only happy` |
@@ -611,7 +611,7 @@ node tools/check_panel_ui.mjs   # Windows、Edge 与支持全局 WebSocket 的 N
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
-| 面板打开是 `404 panel` | 旧服务在跑（路由没更新）。`停止TIARA.bat` 后重开 |
+| 面板打开是 `404 panel` | 旧服务在跑（路由没更新）。`停止UkaDesk.bat` 后重开 |
 | 端口 7788 被占 | 会从 7788 往后试最多 12 个，真正端口写在 `cache/panel_port.txt`；桌宠和 `打开番组表.bat` 都只认这个文件 |
 | 任务管理器里有好几个 node | v0.26 起同一份数据只跑一个服务：不带 `--port` 启动会先探活，已在跑就打印地址退出。要刻意多开才加 `--port` |
 | 桌宠白屏 / 只有气泡没图 | `shell/master/surface0.png` 缺失或尺寸不对，跑 `doctor` |
