@@ -85,24 +85,42 @@ test('SSP 公开包是空库，只有私人快照含本机排片，且不能写�
 });
 
 test('发行检查按版本排序，仅提供正式包和可验证的发布摘要', async () => {
-  const make = version => ({
-    tag_name: 'v' + version,
-    assets: [
-      { name: 'TIARA-portable-' + version + '.zip', browser_download_url: RELEASE_PAGE + '/download/v' + version + '/TIARA-portable-' + version + '.zip',
-        state: 'uploaded', digest: 'sha256:' + 'a'.repeat(64), size: 42 },
-      { name: 'TIARA-ssp-' + version + '.zip', browser_download_url: 'https://example.invalid/ssp.zip', state: 'uploaded' },
-    ],
-  });
-  const release = (version, extra = {}) => async (url, options) => {
-    assert.equal(url, 'https://api.github.com/repos/JerryVon39/TIARA/releases/latest');
-    assert.equal(options.headers.Authorization, undefined);
-    return new Response(JSON.stringify({ ...make(version), ...extra }));
+  const api = 'https://api.github.com/repos/JerryVon39/';
+  const release = (version, { repo = 'UkaDesk', prefix = 'UkaDesk', metadata, extra, asset } = {}) => {
+    const page = RELEASE_PAGE.replace('/UkaDesk/', '/' + repo + '/');
+    const make = kind => {
+      const name = prefix + '-' + kind + '-' + version + '.zip';
+      return { name, browser_download_url: page + '/download/v' + version + '/' + name,
+        state: 'uploaded', digest: 'sha256:' + 'A'.repeat(64), size: 42, ...asset };
+    };
+    const expected = [api + 'UkaDesk', ...(repo === 'TIARA' ? [api + repo] : []), api + repo + '/releases/latest'];
+    return async (url, options) => {
+      assert.equal(url, expected.shift());
+      assert.equal(options.headers.Authorization, undefined);
+      assert.equal(options.redirect, 'error');
+      if (url === api + 'UkaDesk' && repo === 'TIARA') return new Response('', { status: 404 });
+      if (url === api + repo) return Response.json({ id: 1451638341, full_name: 'JerryVon39/' + repo,
+        owner: { login: 'JerryVon39' }, ...metadata });
+      return Response.json({ tag_name: 'v' + version, html_url: page + '/tag/v' + version,
+        assets: [make('portable'), make('ssp')], ...extra });
+    };
   };
-  const info = await publicRelease('0.9.0', release('0.10.0'));
-  assert.equal(info.update, true);
-  assert.equal(info.assets.length, 1);
-  assert.equal(info.assets[0].sha256, 'a'.repeat(64));
+  for (const repo of ['TIARA', 'UkaDesk']) for (const prefix of ['TIARA', 'UkaDesk']) {
+    const info = await publicRelease('0.9.0', release('0.10.0', { repo, prefix }));
+    assert.equal(info.update, true);
+    assert.equal(info.url, 'https://github.com/JerryVon39/' + repo + '/releases/tag/v0.10.0');
+    assert.deepEqual(info.assets.map(x => x.name), [prefix + '-portable-0.10.0.zip', prefix + '-ssp-0.10.0.zip']);
+    assert.equal(info.assets[0].sha256, 'a'.repeat(64));
+  }
   assert.equal((await publicRelease('0.11.0', release('0.10.0'))).update, false);
-  await assert.rejects(publicRelease('0.9.0', release('0.10.0', { prerelease: true })), /正式发行/);
+  for (const extra of [{ prerelease: true }, { draft: true }, { tag_name: 'v3.4.5/invalid' }])
+    await assert.rejects(publicRelease('0.9.0', release('0.10.0', { extra })), /正式发行/);
+  for (const metadata of [{ id: 1 }, { full_name: 'other/UkaDesk' }, { owner: { login: 'other' } }])
+    await assert.rejects(publicRelease('0.9.0', release('0.10.0', { metadata })), /仓库身份/);
+  await assert.rejects(publicRelease('0.9.0', release('0.10.0', { extra: { html_url: RELEASE_PAGE + '/tag/v0.11.0' } })), /发行来源/);
+  for (const asset of [{ digest: null }, { digest: 'sha256:bad' }, { browser_download_url: 'https://example.invalid/ssp.zip' },
+    { state: 'deleted' }, { name: 'UkaDesk-portable-0.11.0.zip' }])
+    assert.deepEqual((await publicRelease('0.9.0', release('0.10.0', { asset }))).assets, []);
   await assert.rejects(publicRelease('0.9.0', async () => new Response('', { status: 429 })), /限制查询/);
+  await assert.rejects(publicRelease('0.9.0', async () => new Response('', { status: 301 })), /无法返回/);
 });
