@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "canvas": [
+    1075,
+    1400
+  ],
+  "regions": [
+    {
+      "name": "head",
+      "rect": [
+        169,
+        75,
+        733,
+        337
+      ]
+    },
+    {
+      "name": "face",
+      "rect": [
+        303,
+        377,
+        517,
+        351
+      ]
+    },
+    {
+      "name": "body",
+      "rect": [
+        112,
+        707,
+        854,
+        693
+      ]
+    }
+  ],
+  "faces": {
+    "normal": {
+      "base": "surface0.png"
+    },
+    "happy": {
+      "base": "surface1.png"
+    },
+    "sad": {
+      "base": "surface2.png"
+    },
+    "surprise": {
+      "base": "surface3.png"
+    },
+    "sleepy": {
+      "base": "surface4.png"
+    },
+    "think": {
+      "base": "surface5.png"
+    },
+    "bashful": {
+      "base": "surface6.png"
+    }
+  },
+  "aliases": {
+    "normal": "normal",
+    "happy": "happy",
+    "sad": "sad",
+    "surprise": "surprise",
+    "sleepy": "sleepy",
+    "think": "think",
+    "bashful": "bashful"
+  }
+}

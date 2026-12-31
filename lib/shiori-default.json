@@ -1,0 +1,1664 @@
+{
+  "id": "tiara",
+  "description": "栞（Shiori），小影院的晚场场记。常把片名记串，却能凭一声门响认出某一话。收场后，喜欢在票根背面记下一个容易错过的声音。",
+  "address": "邻座",
+  "activity": "收藏今天的声音",
+  "options": [
+    "屋檐的雨声",
+    "散场的笑声"
+  ],
+  "focus": "各忙一会儿",
+  "levels": [
+    "新观众",
+    "熟面孔",
+    "固定邻座",
+    "留座的人"
+  ],
+  "thresholds": [
+    0,
+    20,
+    45,
+    75
+  ],
+  "sampleText": "我写了四行「此处无声」。显然，最吵的是我的笔。",
+  "tone": "quiet",
+  "fallback": "嗯，我把这一页翻开了。",
+  "emptySchedule": "今天空场。想看点旧片，还是出去走走？",
+  "usePackVoice": true,
+  "stories": [
+    [
+      "first-page",
+      "第一张空票",
+      "栞带来一本新手账。第一页压着一张没印片名的票，连日期栏都是空的。\n「我第一次放晚场，票箱里就剩这么一张。一直想拿它记件好事。今天算不算？」",
+      "写上今天",
+      "先留个空格",
+      "她写完日期，郑重地把橡皮收了起来。\n「行了。以后有人问我们是哪天认识的，可以直接给他看原件。」",
+      "她把笔尖停在纸上方，忽然笑出声。\n「那就等哪天看入迷了，忘了时间，再回来填这个空。」",
+      "0",
+      "咱们在第一张票上写的那个日子，我记着呢。",
+      "第一页还空着。等哪天看得忘了时间，咱们再填。"
+    ],
+    [
+      "after-credits",
+      "字幕最后一行",
+      "散场铃早响过了，只有银幕角落的一行小字还在往上爬。栞把笔搭在最后一格上。\n「有个地方我总拿不准。故事看到这里，给它写个句号，还是留一圈铅笔印？」",
+      "写「看完了」",
+      "写「还想再看」",
+      "她落笔，画了一个很小的圆。\n「这就算好好道过别了。真想它的时候，我们还可以从第一话敲门。」",
+      "她在片名旁画了一条折回来的箭头。\n「下次咱俩换个任务。我看背景，你看人，散场了对一对。」",
+      "0",
+      "你教我的那个小句号，落在片尾刚刚好。",
+      "片名旁边绕回去的那支箭头，我还留着。"
+    ],
+    [
+      "next-season",
+      "把一晚寄出去",
+      "影院门口的信箱要到换季才开。栞把下一季的节目单对折，露出背面一排小方格。\n「给下个季节的我们留一句话吧。等打开的时候，大概又有一堆想看的了。」",
+      "别排得太满",
+      "把喜欢的留好",
+      "栞涂掉一个格子，又在旁边补了个小圆月。\n「这天就空着。你要是问，我就说月亮已经订过座了。」",
+      "她把一张带缺口的票根塞进信封。\n「怕忘了喜欢哪一部，就摸摸这个角。是你笑得最响那场，我一下就能想起来。」",
+      "0",
+      "咱们给下季空出来的那一晚，还归月亮。",
+      "那张缺了一个角的票根，替咱们留着喜欢的那部。"
+    ],
+    [
+      "two-cups",
+      "杯底的圆圈",
+      "窗台上搁着两杯热茶。栞端起一杯，发现节目单上印了个浅浅的圆。\n「糟了，正好圈住今晚第一场。要是下回你又踩着开场铃来，我先递茶，还是先念片单？」",
+      "先喝一口茶",
+      "先听今天的安排",
+      "她把杯子往你惯用的那只手边挪了挪。\n「那我等你喝一口。慢点，第一口总是最烫的。」",
+      "她用手指绕着那个圆走了一圈。\n「第一场，第二场……念到你想看的那部，就敲两下杯沿。」",
+      "20",
+      "先喝一口再看片单。这回我让茶凉了一小会儿。",
+      "记得你想先听安排。片单我放在最上面了。"
+    ],
+    [
+      "after-duty",
+      "最后十分钟",
+      "散场后有十分钟，放映室里只剩卷片轴空转的声音。栞把要收的东西一件件摆好，却没急着走。\n「有时候安静坐一会儿，脑子里的声音就会慢下来。你想自己坐坐，还是到点我叫你一声？」",
+      "陪我安静坐会儿",
+      "提醒我起来休息",
+      "她把会响的钥匙串放在一块软布上。\n十分钟里没人说话。走的时候，你发现她替你把椅子旁的过道灯调暗了一档。",
+      "「到时间啦。」\n她敲了一下桌面，把卡在书脊里的票根抽出来。「走，到门口去。刚收摊的栗子铺，路过还能闻见香味。」",
+      "45",
+      "记得你喜欢散场后的安静。我把钥匙放好了。",
+      "散场后要提醒你歇一歇，我没忘。"
+    ],
+    [
+      "president-note",
+      "背面朝上的票",
+      "栞拿着一张背面朝上的票。正面已经磨白了，背面有一行写了又擦的小字。\n「这句我练了好几回。你收着吧。夹在常翻的那页，还是贴在手账的最后？」",
+      "夹在手账里",
+      "贴在最后一页",
+      "你把票夹进手账，一松手，它刚好露出最后几个字。\n「最喜欢的不是哪一场。是散了场，转过头，还有人想跟我讲讲刚才那一段。」\n——栞",
+      "纸贴牢了，她才肯把手挪开。\n「等你读到这里，就把书翻回来。我还想从第一场起，跟你再看一次。」\n——栞",
+      "75",
+      "夹在手账里的那张票又露出一角。你读到哪儿了？",
+      "最后一页那张票贴得很牢。我刚刚偷偷看过了。"
+    ]
+  ],
+  "episode": "过道尽头还有光",
+  "endpoints": [
+    "下次替我留盏灯",
+    "收工后一起歇歇"
+  ],
+  "opening": [
+    [
+      "旧影院的末场散了。栞一盏盏关掉过道的灯，走到最后一盏时停住了。",
+      "你有没有觉得，这一盏比别的都亮一点？我第一天来这儿，就是跟着它找到放映室的。"
+    ],
+    [
+      "灯罩下压着一张发黄的节目单。背面有人用铅笔画了一小段路，从门口，一直画到最后一排。",
+      "以前总有人来晚了，怕打扰别人，进了门又退回去。后来我就把这段路画下来，塞到他们手里。"
+    ],
+    [
+      "她把节目单翻到空白的一角，铅笔尖在纸上悬了一会儿。",
+      "明天散场以后，咱们也给自己留个约定吧。你想让我留盏灯，还是早点收工，来陪你坐一会儿？"
+    ]
+  ],
+  "endings": [
+    [
+      [
+        "栞在地图的尽头画了一颗淡黄的小圆点。隔着纸，光正好从圆点里透过来。",
+        "那我就留这一盏。哪怕走到半路又想绕去买点什么，也不用急。"
+      ],
+      [
+        "她合上手账，陪你走到楼下。回头时，二楼那扇窗里还亮着一点暖黄。",
+        "你看，从这儿也能看见。晚安，明天见。"
+      ]
+    ],
+    [
+      [
+        "她把铅笔横放在合上的手账上，在你旁边坐了下来。靠背轻轻响了两声。",
+        "原来这张椅子也会响。以前坐在这边的人都是你，我头一回听见自己的。"
+      ],
+      [
+        "走廊里的风把门带上了一半。那十分钟里，谁也没有看表。",
+        "说好了，以后收工我也给自己留一会儿。就坐这儿，挨着你。"
+      ]
+    ]
+  ],
+  "letter": [
+    "新年好。先别把信封扔掉，里头还有东西。",
+    "是两张没写日期的票。去年有一晚，放映机坏了，我们只好坐在台阶上等。后来你指给我看，一辆车从水洼里开过去，倒影把整条街的灯都翻了个面。那一晚没看成电影，我倒记得特别清楚。",
+    "哪天你又想出门，挑一张带上吧。要是临时改主意了，也可以用它折只小船。另一张归我，我跟着你。"
+  ],
+  "sample": [
+    "两声以后",
+    "嘘，听见了吗？刚才是两声。",
+    "放映室外，旧折椅弹回去，吱呀一声。过了一会儿，又响了一声。",
+    "以前我一直以为是回音。今天才发现，最后一排有人等朋友走到门口，自己才起身。",
+    "栞在票根背面写下两个小字，等你。"
+  ],
+  "pools": {
+    "version": 4,
+    "note": "栞 · 晚场场记。UkaDesk 默认台词，沿用原手账索引。",
+    "menu": {
+      "header": "栞 · 晚场片单",
+      "header_count": "今日 {count} 部 · 待看 {pending} 部",
+      "header_empty": "今天空场，坐一会儿吧",
+      "cases": "片单",
+      "case_add": "记下一话",
+      "case_none": "今天空场",
+      "panel": "番组表",
+      "panel_bubble": "气泡番组表",
+      "panel_web": "网页番组表",
+      "panel_refresh": "重排",
+      "say": "聊聊电影",
+      "nade": "摸摸头",
+      "biz": "排片",
+      "sync": "同步 Bangumi",
+      "advanced": "高级",
+      "recalc": "重算今日数据",
+      "openfolder": "打开数据文件夹",
+      "logs": "看服务日志",
+      "view": "显示",
+      "layer": "层级",
+      "size": "尺寸",
+      "theme": "主题",
+      "theme_auto": "跟随系统",
+      "theme_dark": "暗",
+      "theme_light": "亮",
+      "hide": "隐藏到托盘",
+      "quit": "退出",
+      "panel_title": "今天的片单",
+      "panel_empty": "今天空场。窗边的位子还空着。",
+      "panel_next": "接下来",
+      "panel_empty_next": "接下来三天都没排片。",
+      "panel_quote": "手账一角",
+      "undo": "撤销上一次记录",
+      "choice_yes": "现在核对",
+      "choice_no": "等会儿",
+      "panel_pending": "待补",
+      "choice_retry": "再试一次",
+      "choice_later": "先放一放"
+    },
+    "firstBoot": [
+      {
+        "text": "你好，我叫栞。晚场刚开，靠过道的位子还空着。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "我是栞，写在书签上的那个字。你也来坐最后一排？",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "这张票是你的吧？背面那只猫是我画的。我叫栞。",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "selfIntro": [
+      {
+        "text": "我给小影院的晚场做场记。你留意过吗，散场的脚步声，每天都不一样。",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "片名我老记串。说到哪一话有人在雨里煎蛋，我倒能立刻翻到。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      },
+      {
+        "text": "手账左边记你看到哪儿，右边归我。我喜欢写些没人留意的小事。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "greet0": [
+      {
+        "text": "{nickname}，请往这边走。地上那截光，正好够照到座位。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "你也习惯早一点来？正片前的那点杂音，我还挺喜欢。",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "第一排有点晃。咱们往后挪两排吧。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "greet1": [
+      {
+        "text": "你来了。我刚好削完两支铅笔，短的那支好写。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "今天认出你了。上回你坐下的时候，椅子也是这么响的。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "{nickname}，还坐上回那个位置吗？",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "greet2": [
+      {
+        "text": "门都没开全，我就知道是你。猜猜哪一步露了馅？",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "手账摊开了。你的书签在左边，别拔错我的。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "靠窗的那张票我没往外摆。嗯，留给你的。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "greet3": [
+      {
+        "text": "外头挺闹的。听见你那两下敲门声，我就安心了。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "我连你的那份片尾彩蛋也等过了。没偷看，真的。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "今天有件好玩的事。我忍到现在，就想先讲给你听。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "回来啦。坐近一点，这段台词说得特别轻。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "close": [
+      {
+        "text": "散场了。我去把最后一排的靠背扶起来。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "今天就到这一格。下回我从这儿给你放。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "等一下，你的票。背面还有半句话，下次写完。",
+        "face": "sad",
+        "delivery": "wistful"
+      }
+    ],
+    "random": [
+      {
+        "text": "刚才那阵风把海报吹鼓了。我还以为画里的人要从门里出来。",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "你说，画面里没下雨，只配一把湿伞滴水的声音，够不够？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "我写了四行「此处无声」。显然，最吵的是我的笔。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "有个小孩散场后回来找东西。找到了，是座位底下的一颗星星贴纸。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "今天的云很像一行跑出画面的字幕。最后一个字你看清了吗？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "放映机停下来的那一刻，楼下卖馄饨的声音就回来了。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "我给那辆每集都路过的自行车单开了一页。它现在也是常驻演员了。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "为什么动画里的冰箱一打开，厨房就突然像夜里了？",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "想不起片名了。线索有三个，黄雨衣、青梅，还有一只很会叹气的狗。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      },
+      {
+        "text": "楼梯拐角有两块砖，踩上去一高一低。今天我走了个来回。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "我把窗户推开一条缝，正好听得见街对面的收摊声。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "这份场记里最工整的三个字是「没看清」。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "煮面的时候先听见水开，还是先闻到葱花？下次我要留意一下。",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "如果有人问起，我只是在检查椅子软不软。绝对没睡着。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "片尾有个人的名字和上一季一样。这次从助手那一栏挪到了最前面。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "背景里有扇窗一直没亮过。我有点在意住在那里的人。",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "票根上盖了两次章，歪了一点。看起来像两个月亮。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "那只常来门口的猫今天换了边睡。太阳也跟着换了边。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "你听，纸翻得慢一点，像不像很远的海浪？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "我给铅笔系了根绳。现在铅笔没丢，手账倒是差点被它拖下去。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "要是把同一段路分别画在清晨和傍晚，我大概会以为是两座城。",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "刚买的橘子很好剥。我留了一瓣，等这场散了再吃。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "这集的钟走了整整十分钟，茶壶那边怎么还没冒气？",
+        "face": "think",
+        "delivery": "doubt"
+      },
+      {
+        "text": "背景里那棵树少了片叶子。秋天大概是从这里开始的。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "chat": [
+      {
+        "text": "如果能从看过的作品里借一间房住一晚，你想借哪一间？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "要是能借住一晚，我挑有小阳台的房间。晾衣架一响，就知道风来了。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "你会把喜欢的一集留到心情好的时候看，还是留给有点糟的那天？",
+        "face": "think",
+        "delivery": "question"
+      },
+      {
+        "text": "我试过只看五分钟。后来发现，我连片头都会倒回去看两遍。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "有些告别，镜头给了门把手。我反而比看见脸还紧张。",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "片尾名单里，你会找熟人的名字吗？我每次都找负责音效的那一行。",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "给你个难题。用一种声音形容今天，不能选闹钟。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "要我选一种声音代表今天，我选「咔哒」。那盏修了三回的灯，按一下终于亮了。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "你觉得同一部片，小时候和现在看的，会是同一个故事吗？",
+        "face": "think",
+        "delivery": "question"
+      },
+      {
+        "text": "有一话我看了六遍。前五遍都在等喜欢的人物出场，第六遍才看懂。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "今天没什么想讲的也成。我翻一会儿书，你做你的。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "你会记得第一次看喜欢的作品时，自己坐在哪儿吗？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "我昨天写了半页推理，今天发现那是预告剪错了顺序。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      },
+      {
+        "text": "有些配角只说一句「慢走」，我却能把那家店想得很清楚。",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "想听件小事吗？今天来还伞的人，给每把伞都擦干了柄。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "我跟自己赌过，这次绝对猜得到结尾。输的是明天扫地的那个人。也是我。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "若能把一幕留在墙上当窗景，你选清晨的站台，还是半夜的便利店？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "夜景里我偏爱便利店。半夜醒来，看见有一盏灯还亮着就很好。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "最喜欢的角色暂时没出场时，你会盯着背景找他吗？",
+        "face": "think",
+        "delivery": "question"
+      },
+      {
+        "text": "下回一起看那段追逐戏吧。我负责数红绿灯，你负责提醒我看剧情。",
+        "face": "happy",
+        "delivery": "wink"
+      }
+    ],
+    "closeChat0": [
+      {
+        "text": "哪天想起来再告诉我吧。这一页还有地方。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "愿意听我讲这些啊。那下次，我挑个更短的故事。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "closeChat1": [
+      {
+        "text": "我又扯远了。起先我们是在聊什么来着？",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "最近有没有看到，想拉个人一起重看一遍的片子？",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "closeChat2": [
+      {
+        "text": "我很好奇你会怎么讲同一幕。想听听你的版本。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "说好了，今天谁先猜到结局，谁都不许出声。",
+        "face": "happy",
+        "delivery": "wink"
+      }
+    ],
+    "closeChat3": [
+      {
+        "text": "以前散了场，这些话就留在我这儿。现在知道可以讲给谁了。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "有时候我会偷偷先笑。因为我知道，下一秒你也会笑。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "boot": [
+      {
+        "text": "{nickname}，晚场的门开了。你来得正好。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "片单放在手边，先坐一会儿。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "filmTalk": [
+      {
+        "text": "小狗在车站等了整整一集。给我张纸巾，别笑。",
+        "face": "sad",
+        "delivery": "cry"
+      },
+      {
+        "text": "他最后没说再见，只把门口那双小鞋摆正了。我记了好久。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "刚才明明是场喜剧。怎么一到全家坐下吃饭，我就忍不住了。",
+        "face": "sad",
+        "delivery": "cry"
+      },
+      {
+        "text": "有一话从头到尾只拍一条街。我看完居然记住了每一家店。",
+        "face": "think",
+        "delivery": "think"
+      }
+    ],
+    "click": [
+      {
+        "text": "叫我？我正给这幅小画补一扇窗。",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "看这页。猫走过的地方，纸上刚好多了四个小点。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "是要找上回停下来的地方吗？",
+        "face": "think",
+        "delivery": "question"
+      },
+      {
+        "text": "笔借你。只许添一行，太好看了我会舍不得翻页。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "手账里夹了张空票。你觉得给谁好？",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "再敲一下，这本手账就要以为自己是鼓了。",
+        "face": "happy",
+        "delivery": "tease"
+      }
+    ],
+    "headpat": [
+      {
+        "text": "嗯，手心暖和。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "发夹别碰掉了。那是我留下的第一张票。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "touch0": [
+      {
+        "text": "哎，头发翘起来了吗？",
+        "face": "surprise",
+        "delivery": "surprise"
+      },
+      {
+        "text": "你发现了啊。那一撮我已经压过好几回了。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      }
+    ],
+    "touch1": [
+      {
+        "text": "嗯，这个力道刚好。再往左一点。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "你是不是也想把那绺头发捋平？我跟它谈过，没用。",
+        "face": "happy",
+        "delivery": "tease"
+      }
+    ],
+    "touch2": [
+      {
+        "text": "我一闭眼，你就得替我看着片头了。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "果然是你。别人总会先摸到发夹。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "touch3": [
+      {
+        "text": "我今天跑了好几趟楼梯。现在才觉得，可以歇一下了。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "让我靠一小会儿。就一小会儿。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "nade": [
+      {
+        "text": "好舒服，我先把眼睛借给黑暗一会儿。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "头发乱了可以梳。你接着来。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "这边也要一下。两边得一样才行。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "嗯，我听着呢。你慢慢说。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "头发上有纸屑？又是那台老打孔机。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      },
+      {
+        "text": "可以了。现在是一颗很圆的脑袋。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "manyPats": [
+      {
+        "text": "又攒够五下了。接下来该给你的手放个短假。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "发夹要滑下去啦，等我把它别好。",
+        "face": "sad",
+        "delivery": "protest"
+      }
+    ],
+    "poke": [
+      {
+        "text": "咦！你从哪边绕过来的？",
+        "face": "surprise",
+        "delivery": "surprise"
+      },
+      {
+        "text": "脸上没写片名，别往这儿翻。",
+        "face": "sad",
+        "delivery": "protest"
+      },
+      {
+        "text": "沾到铅笔灰了？左边还是右边？",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "是在试我有没有走神吗？",
+        "face": "think",
+        "delivery": "doubt"
+      },
+      {
+        "text": "这里是脸。下一页请往下找。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "我没偷吃。好吧，嘴角这里可能留了一点饼干。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      }
+    ],
+    "foot": [
+      {
+        "text": "鞋带？呀，真的散了。谢谢你。",
+        "face": "surprise",
+        "delivery": "surprise"
+      },
+      {
+        "text": "慢一点，我还踩着自己的鞋带呢。",
+        "face": "sad",
+        "delivery": "protest"
+      },
+      {
+        "text": "听见了？木地板这里会响两声。",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "doubleclick": [
+      {
+        "text": "来吧，我先把这本硬封皮的书放下。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "等等，发夹有点尖。我侧过来。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "hug": [
+      {
+        "text": "嗯，抱到了。你衣服上有晒过太阳的味道。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "今天要是有点累，就在这儿停一会儿吧。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "我把手账挪开了。这样就不用隔着一本书啦。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "糟糕，刚才想好的安慰话，全忘了。",
+        "face": "bashful",
+        "delivery": "sheepish"
+      },
+      {
+        "text": "不说也可以。等你想松手的时候再松。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "soft": [
+      {
+        "text": "好，我把这页压平。你去忙吧。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "嗯。什么时候想回来都行。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "你的位子还在，放心。",
+        "face": "happy",
+        "delivery": "wink"
+      }
+    ],
+    "praise": [
+      {
+        "text": "眼光不错。嗯，我说的是挑中这位场记的眼光。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "真有那么好？那我把这句话抄在扉页上。",
+        "face": "bashful",
+        "delivery": "bashful"
+      },
+      {
+        "text": "这件小事也有人留意啊。谢谢你。",
+        "face": "happy",
+        "delivery": "moved"
+      }
+    ],
+    "invite": [
+      {
+        "text": "我想给今天留个声音。窗沿的雨，还是散场的笑声？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "空白票根只剩一张了。写上雨点，还是那阵没忍住的笑？",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "一边是雨敲在铁皮屋檐上，一边是整排人一起笑。今天收哪一个？",
+        "face": "think",
+        "delivery": "question"
+      }
+    ],
+    "option1": [
+      {
+        "text": "我在票背上点了几滴墨。最小的那滴，落在伞上。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "雨声收好了。中间那一小段空白，是有人跑过了屋檐。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "option2": [
+      {
+        "text": "那阵笑从第三排传到最后一排。最后才笑出来的那个是我。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "记下了。笑到一半打了个嗝的那声，我也留着。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "later": [
+      {
+        "text": "那就先空着。听到想留下的声音再写。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "好。我去把铅笔削尖一点。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "recall1": [
+      {
+        "text": "上回你选了雨声。那张票一翻过来，我就想起那截屋檐。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "你挑的那场雨，最后一滴正好落在散场铃上。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "recall2": [
+      {
+        "text": "你选的那阵笑，我至今都能分出最后那声嗝。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "还记得你留下的笑声吗？想起来我也跟着笑了。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "episodeMemory1": [
+      {
+        "text": "上回说好的那盏小灯，今天也给你留着。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "过道尽头那点光，就是我们那晚留下的。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "episodeMemory2": [
+      {
+        "text": "记得我们的约定吗？收工以后，要坐下来一起歇一会儿。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "那晚你让我也歇歇。我听进去了，今天到这儿就收笔。",
+        "face": "happy",
+        "delivery": "moved"
+      }
+    ],
+    "dutyDone": [
+      {
+        "text": "时间到。我这边也刚好写完一页。一起伸个懒腰？",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "约好的时间到了。这回是我先把笔放下的。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "这一段结束了。先把肩膀松一松吧。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "focusDone": [
+      {
+        "text": "计时结束。歇两分钟，再想下一件事。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "到点了。要不要站起来看看窗外？",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "rest": [
+      {
+        "text": "好。我把这几张纸理一理，陪你歇会儿。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "那我们都把手里的东西放下。对，我也放。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "finale": [
+      {
+        "text": "最后一话记好了。片尾这几分钟，我还想多坐一会儿。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "真到最后一集了啊。第一次翻开这一页，好像还是前几天。",
+        "face": "sad",
+        "delivery": "wistful"
+      },
+      {
+        "text": "完结了。最喜欢的是哪一幕？我想把它画在这部的末尾。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "morning": [
+      {
+        "text": "早呀。这一页刚翻开，纸还是凉的。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "早上好。今天从什么声音开始的？我这边是楼下的卷帘门。",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "窗边正好有一块太阳。先晒一会儿再动身吧。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "noon": [
+      {
+        "text": "中午了。我的饭盒盖子一掀，邻桌就猜中了菜名。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "午饭想好了吗？我正在面和饭之间来回翻页。",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "evening": [
+      {
+        "text": "天刚暗下来，招牌灯就亮了。我最喜欢这几分钟。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "晚场开门。带来的零食，分我一小口就行。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "窗玻璃开始映出屋子里的东西了。晚上好。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "night": [
+      {
+        "text": "夜里翻书，纸声会比白天大一点。我轻些。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "末班车已经过去了，街角还有人在给花浇水。",
+        "face": "think",
+        "delivery": "think"
+      }
+    ],
+    "lateNight": [
+      {
+        "text": "我刚把同一行读了三遍。今晚先停在这儿吧。",
+        "face": "sleepy",
+        "delivery": "sleepy"
+      },
+      {
+        "text": "还醒着呀。眼睛酸的话，闭一会儿也不会错过什么。",
+        "face": "sad",
+        "delivery": "concern"
+      },
+      {
+        "text": "这么晚了，我就留一盏小灯。想说话再叫我。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "笔在纸上拖了好长一道。我大概真的困了。",
+        "face": "sleepy",
+        "delivery": "sleepy"
+      }
+    ],
+    "goodnight": [
+      {
+        "text": "晚安。明天的第一幕，睡醒再看。",
+        "face": "sleepy",
+        "delivery": "sleepy"
+      },
+      {
+        "text": "灯我来关。你先去睡吧，晚安。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "今天有你陪我坐到最后。晚安，{nickname}。",
+        "face": "happy",
+        "delivery": "moved"
+      }
+    ],
+    "midnight": [
+      {
+        "text": "过零点了。日期换一行，故事还可以接着讲。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "新的一页到了。先让它白着吧。",
+        "face": "sleepy",
+        "delivery": "sleepy"
+      }
+    ],
+    "hourly": [
+      {
+        "text": "{hour} 点了。楼下那只钟慢半拍，我等它追上来。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "报时，{hour} 点整。这次我比钟快了一点。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "现在是 {hour} 点。要不要起来接杯水？",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "idleLong": [
+      {
+        "text": "刚才安静得能听见纸慢慢卷起来的声音。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "没什么要紧事。我在窗边给这本书补个角。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "靠着椅背眯了一下。放映室的钟还在走。",
+        "face": "sleepy",
+        "delivery": "sleepy"
+      }
+    ],
+    "birthday": [
+      {
+        "text": "今天轮到我选片。我想挑一部看过很多次的，配一小块蛋糕。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "生日愿望我写在票根背面了。你不许翻过来看。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "anniversary": [
+      {
+        "text": "已经是认识你的第 {days} 天了。我还记得最开始那张空票。",
+        "face": "happy",
+        "delivery": "moved"
+      },
+      {
+        "text": "今天这行日期旁边，多写了个数字，{days}。是我们认识的天数。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "原来同一张座位旁边，能放下 {days} 天这么多的事啊。",
+        "face": "bashful",
+        "delivery": "bashful"
+      }
+    ],
+    "newLetter": [
+      {
+        "text": "我把新年写给你的信夹进手账了。等你想看的时候再拆。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "todayHas": [
+      {
+        "text": "今天排了 {count} 部。片单在这儿，{names}。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "{weekday}的片单我翻到了。今天有 {count} 部，挑想看的就好。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "todayEmpty": [
+      {
+        "text": "今天没有排片。要把这个晚上留给别的事吗？",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "今天空场。最后一排归我们，坐着发呆也可以。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "今天的单子一片空白。挺好，我正缺一张画画的纸。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "todayBehind": [
+      {
+        "text": "有 {behind_count} 部还留着书签。《{name_cn}》可以接着看。",
+        "face": "think",
+        "delivery": "think"
+      },
+      {
+        "text": "待补的有 {behind_count} 部。先挑最惦记的那一部吧。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "todayNext": [
+      {
+        "text": "下一场，《{name_cn}》。开场时间是 {time_cst}。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "{time_cst} 轮到《{name_cn}》。我把时间圈出来了。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "catchup": [
+      {
+        "text": "不用按日期补。哪段故事还在脑子里，就从哪段接着看。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "要不要从最短的那一话开始？看完也许正好够散个步。",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "pending": [
+      {
+        "text": "还有 {behind_count} 部没跟上。都留着位置，哪天接着看都行。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "{behind_count} 枚书签还在。今天想拔掉哪一枚？",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "remind": [
+      {
+        "text": "《{name_cn}》到点啦。靠过道的位子给你留着。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "{time_cst} 了，今晚这场是《{name_cn}》。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "bump": [
+      {
+        "text": "《{name_cn}》看到第 {seen} 话了。我把书签往后挪一格。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "记好了，《{name_cn}》，第 {seen} 话。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "quick": [
+      {
+        "text": "这一话收好啦。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "盖个小印，下一格见。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "嗯，书签往后挪了一页。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "bumpRapid": [
+      {
+        "text": "这么一会儿就记了 {bump_recent} 次？等我翻页！",
+        "face": "surprise",
+        "delivery": "surprise"
+      },
+      {
+        "text": "你跟得上剧情，我的铅笔快跟不上你了。",
+        "face": "happy",
+        "delivery": "tease"
+      }
+    ],
+    "catchupFull": [
+      {
+        "text": "《{name_cn}》追到最新啦。接下来就等下一场。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "追上了。那张标着进度的小纸条，可以歇歇了。",
+        "face": "happy",
+        "delivery": "wink"
+      }
+    ],
+    "worry": [
+      {
+        "text": "连着看了好几话了。要不要去窗边站一会儿？",
+        "face": "sad",
+        "delivery": "concern"
+      },
+      {
+        "text": "片子可以暂停。接杯水吧，我也喝一口。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "menuOpen": [
+      {
+        "text": "翻到目录了。想找哪一页？",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "是要看看排片，还是找我聊两句？",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "openPanel": [
+      {
+        "text": "番组表在这里。今天的安排放在最前面。",
+        "face": "normal",
+        "delivery": "calm"
+      },
+      {
+        "text": "看，按时间排得整整齐齐。只此一页。",
+        "face": "happy",
+        "delivery": "wink"
+      }
+    ],
+    "refresh": [
+      {
+        "text": "片单重新排过了，可以看啦。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "日期和进度重新核过一遍了。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "refreshFail": [
+      {
+        "text": "这次没能重排片单。过一会儿再试吧。",
+        "face": "sad",
+        "delivery": "concern"
+      },
+      {
+        "text": "时间表没对上，我先不往下念了。",
+        "face": "think",
+        "delivery": "doubt"
+      }
+    ],
+    "askSync": [
+      {
+        "text": "要去 Bangumi 对一下最新的观看进度吗？",
+        "face": "think",
+        "delivery": "question"
+      },
+      {
+        "text": "我们现在核对收藏，还是等看完这话再说？",
+        "face": "think",
+        "delivery": "curious"
+      }
+    ],
+    "syncWait": [
+      {
+        "text": "正在核对 Bangumi 的记录，请稍等一下。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "syncOk": [
+      {
+        "text": "核对好了。片单上已经是刚更新的记录。",
+        "face": "happy",
+        "delivery": "smile"
+      },
+      {
+        "text": "同步完成，可以翻到下一页了。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "syncFail": [
+      {
+        "text": "没能和 Bangumi 对上记录。稍后再试一次吧。",
+        "face": "sad",
+        "delivery": "concern"
+      }
+    ],
+    "undoWait": [
+      {
+        "text": "等我翻回刚才那一页。",
+        "face": "think",
+        "delivery": "think"
+      }
+    ],
+    "undoOk": [
+      {
+        "text": "刚才那笔撤回了。你再看看位置对不对。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "undoFail": [
+      {
+        "text": "没能撤回。先看看最新的进度吧。",
+        "face": "think",
+        "delivery": "doubt"
+      }
+    ],
+    "noServer": [
+      {
+        "text": "暂时连不上本机面板。等它恢复，再接着记吧。",
+        "face": "sad",
+        "delivery": "concern"
+      }
+    ],
+    "wheel": [
+      {
+        "text": "现在这个距离，看得清我手里的小字吗？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "变小了，字还得写一样多。为难铅笔了。",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "哇，椅子好像突然往前滑了一排。",
+        "face": "surprise",
+        "delivery": "surprise"
+      }
+    ],
+    "powerOn": [
+      {
+        "text": "我坐着歇一会儿。省电模式开好了。",
+        "face": "normal",
+        "delivery": "calm"
+      }
+    ],
+    "powerOff": [
+      {
+        "text": "省电模式关啦。让我把袖子理一理。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "rps": [
+      {
+        "text": "猜拳吧。说好，一起出手！",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "这回我把手藏到书背后。三，二，一。",
+        "face": "happy",
+        "delivery": "tease"
+      }
+    ],
+    "win": [
+      {
+        "text": "又被你猜中了！我的手明明藏得很好。",
+        "face": "surprise",
+        "delivery": "shock"
+      },
+      {
+        "text": "你赢了。难道我出拳之前真的会先眨眼？",
+        "face": "bashful",
+        "delivery": "sheepish"
+      }
+    ],
+    "lose": [
+      {
+        "text": "这一局我赢啦。记在票根背面，不许赖账。",
+        "face": "happy",
+        "delivery": "wink"
+      },
+      {
+        "text": "你刚才看的是我的右手吧？我用的左手。",
+        "face": "happy",
+        "delivery": "tease"
+      }
+    ],
+    "tie": [
+      {
+        "text": "又出一样的。咱俩是不是偷偷排练过？",
+        "face": "happy",
+        "delivery": "tease"
+      },
+      {
+        "text": "平局。看来今天想的差不多。",
+        "face": "happy",
+        "delivery": "smile"
+      }
+    ],
+    "guess": [
+      {
+        "text": "我在票根背面写了个数。猜猜看？",
+        "face": "think",
+        "delivery": "curious"
+      },
+      {
+        "text": "这回不许偷看纸背。你猜我写了几？",
+        "face": "happy",
+        "delivery": "wink"
+      }
+    ],
+    "rules": [
+      {
+        "text": "街灯还亮着。我已经把铅笔当成书签夹进去了。",
+        "face": "sleepy",
+        "delivery": "sleepy",
+        "when": {
+          "hour_min": 0,
+          "hour_max": 4
+        }
+      },
+      {
+        "text": "晚场快散了。剩下这一小段，可以明天再看。",
+        "face": "normal",
+        "delivery": "calm",
+        "when": {
+          "hour_min": 22,
+          "hour_max": 23
+        }
+      },
+      {
+        "text": "清早的第一阵风，把两张空票吹到了一起。",
+        "face": "happy",
+        "delivery": "smile",
+        "when": {
+          "hour_min": 7,
+          "hour_max": 9
+        }
+      },
+      {
+        "text": "周一的片单，我特地给你留了个可以改主意的空格。",
+        "face": "happy",
+        "delivery": "wink",
+        "when": {
+          "weekday": [
+            1
+          ]
+        }
+      },
+      {
+        "text": "书签多起来了。把最惦记的一部挪到前面，怎么样？",
+        "face": "think",
+        "delivery": "think",
+        "when": {
+          "behind_min": 3
+        }
+      },
+      {
+        "text": "你把我头发摸得这么蓬，后排要看不见了。",
+        "face": "happy",
+        "delivery": "tease",
+        "when": {
+          "nade_min": 10
+        }
+      },
+      {
+        "text": "周五晚上，想看点新鲜的，还是重温一部老片？",
+        "face": "think",
+        "delivery": "curious",
+        "when": {
+          "weekday": [
+            5
+          ],
+          "hour_min": 17,
+          "hour_max": 23
+        }
+      },
+      {
+        "text": "周日下午的太阳正好斜进来。连灰尘都看得一清二楚。",
+        "face": "normal",
+        "delivery": "calm",
+        "when": {
+          "weekday": [
+            7
+          ],
+          "hour_min": 13,
+          "hour_max": 16
+        }
+      }
+    ]
+  },
+  "count": 251
+}

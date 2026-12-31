@@ -1,0 +1,20 @@
+{
+  "preset": "mint",
+  "badge": "none",
+  "trim": "none",
+  "top": "#FFF8E8",
+  "bottom": "#FFFEF9",
+  "ink": "#243937",
+  "accent": "#164E48",
+  "outline": "#D69845",
+  "primary": "#1B5650",
+  "buttonText": "#FFF9EA",
+  "secondary": "#F5EBD5",
+  "edge": "#E2C189",
+  "hover": "#F4E4C8",
+  "active": "#FAE5BD",
+  "rim": "#FFFEF8",
+  "shadow": "#433125",
+  "primaryHover": "#123F3A",
+  "close": "#6B4A33"
+}

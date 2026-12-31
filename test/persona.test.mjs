@@ -4,7 +4,7 @@
  * 重点不是「字符串能不能存」，而是三条约定：
  *   1. 空 / 过长 / 带花括号的称呼要被挡下来（花括号会和占位符打架）；
  *   2. 换行、制表符、连续空格会被压平（否则气泡会被撑坏）；
- *   3. 库里没写、或写了非法值时，一律回落到默认称呼「会長」。
+ *   3. 库里没写、或写了非法值时，一律回落到默认称呼「邻座」。
  */
 
 import test from 'node:test';
@@ -18,10 +18,10 @@ import {
   personaInfo,
 } from '../lib/persona.mjs';
 
-test('默认称呼是「会長」，固定说法不跟它走', () => {
-  assert.equal(DEFAULT_NICKNAME, '会長');
-  assert.equal(RESERVED_TERMS.angry, '不届き者');
-  assert.equal(RESERVED_TERMS.selfRef, '副会長');
+test('默认称呼是「邻座」，固定说法不跟它走', () => {
+  assert.equal(DEFAULT_NICKNAME, '邻座');
+  assert.equal(RESERVED_TERMS.club, '小影院');
+  assert.equal(RESERVED_TERMS.selfRef, '栞');
 });
 
 test('普通称呼通过，并去掉首尾空白', () => {
@@ -71,7 +71,7 @@ test('addressOf：正常值直接用，缺失或非法都回落默认', () => {
 test('personaInfo 给面板的那一包字段齐全', () => {
   const info = personaInfo({ user: { nickname_for_pet: '先輩' } });
   assert.equal(info.address, '先輩');
-  assert.equal(info.default, '会長');
+  assert.equal(info.default, '邻座');
   assert.equal(info.max_len, 12);
-  assert.equal(info.reserved.angry, '不届き者');
+  assert.equal(info.reserved.club, '小影院');
 });

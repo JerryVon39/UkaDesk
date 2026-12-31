@@ -39,7 +39,15 @@ namespace UkagakaBangumi
     {
         public string Text;
         public int Face;
-        public Line(string t, int f) { Text = t; Face = f; }
+        public PetWindow.PortraitCue Cue;
+        public string DeliveryKey;
+        public bool Readable;
+        public bool Recorded;
+        public Line Styled(string key,bool allowVoice) {
+            var copy=this;copy.DeliveryKey=key;copy.Readable=allowVoice&&!String.IsNullOrEmpty(key);return copy;
+        }
+        public Line(string t, int f) { Text=t; Face=f; Cue=PetWindow.PortraitCue.Speak;DeliveryKey=null;Readable=false;Recorded=false; }
+        public Line WithCue(PetWindow.PortraitCue cue) { var copy = this; copy.Cue = cue; return copy; }
     }
 
     public class PetApp
@@ -105,12 +113,22 @@ namespace UkagakaBangumi
             catch (Exception ex) { PetWindow.Log("single instance check failed: " + ex.Message); first = true; }
             if (!first)
             {
+                if (Array.IndexOf(args,"--try-shiori") >= 0) {
+                    try { using(var open=EventWaitHandle.OpenExisting(instance+".originalPreview")) open.Set(); }
+                    catch(WaitHandleCannotBeOpenedException) { }
+                }
+                if (Array.IndexOf(args,"--try-live2d") >= 0) {
+                    try { using(var open=EventWaitHandle.OpenExisting(instance+".preview")) open.Set(); }
+                    catch(WaitHandleCannotBeOpenedException) { }
+                }
                 PetWindow.Log("another instance is running, exit");
                 if (mtx != null) mtx.Dispose();
                 return;
             }
             using (mtx)
             using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, instance + ".quit"))
+            using (var originalPreview=new EventWaitHandle(false,EventResetMode.AutoReset,instance+".originalPreview"))
+            using (var previewSignal = new EventWaitHandle(false, EventResetMode.AutoReset, instance + ".preview"))
             {
                 var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                 var w = new PetWindow();
@@ -118,8 +136,19 @@ namespace UkagakaBangumi
                 {
                     w.Dispatcher.BeginInvoke(new Action(w.Close));
                 }, null, Timeout.Infinite, true);
+                var openWait = ThreadPool.RegisterWaitForSingleObject(previewSignal, delegate
+                {
+                    w.Dispatcher.BeginInvoke(new Action(w.OpenLocalGallery));
+                }, null, Timeout.Infinite, false);
+                var originalWait=ThreadPool.RegisterWaitForSingleObject(originalPreview,delegate{
+                    w.Dispatcher.BeginInvoke(new Action(w.OpenOriginalGallery));
+                },null,Timeout.Infinite,false);
+                if(Array.IndexOf(args,"--try-shiori")>=0)
+                    w.Loaded+=delegate{w.Dispatcher.BeginInvoke(new Action(w.OpenOriginalGallery));};
+                if (Array.IndexOf(args,"--try-live2d") >= 0)
+                    w.Loaded += delegate { w.Dispatcher.BeginInvoke(new Action(w.OpenLocalGallery)); };
                 try { app.Run(w); }
-                finally { wait.Unregister(null); }
+                finally { wait.Unregister(null); openWait.Unregister(null);originalWait.Unregister(null); }
             }
         }
     }
@@ -164,7 +193,6 @@ namespace UkagakaBangumi
         // ---------- 用户态变量（好感 / 心情 / 今日互动）----------
         // 对应传统伪春菜的 yaya_variable.cfg：跨启动保留，按日重置计数。
         Dictionary<string, string> _user = new Dictionary<string, string>();
-        string _varsDate = "";
 
         // ---------- 三条人格变量线（妄想 / 慌张 / 鼻血）----------
         // 数值都在 _user 里（imagination / fluster），这里只放进程内的节流与派生状态。
@@ -236,9 +264,9 @@ namespace UkagakaBangumi
         /// <summary>气泡正文的换行宽度：跟着窗口走，缩到 0.5 倍也不会把字挤出框外。</summary>
         double BubbleTextMax { get { return Math.Max(70, BubbleMaxW - 2 * _padX); } }
         /// <summary>气泡连内边距在内的最大宽度：两个地方都要用同一个数，否则长句会撑到窗口边上</summary>
-        double BubbleMaxW { get { return Math.Round(Math.Min(410, ScaledW * 0.86)); } }
+        double BubbleMaxW { get { return Math.Round(Math.Min(SpeakerStyle?374:410, ScaledW * (SpeakerStyle?.91:.86))); } }
         /// <summary>气泡字号：尺寸小的时候不许再小（读不清），大的时候跟着放大一点但不失控。</summary>
-        double BubbleFontSize { get { return Math.Round(14.5 * Math.Min(1.6, Math.Max(0.9, _scale)) * BubbleFontFactors[_bubbleSizeIndex] * 2) / 2; } }
+        double BubbleFontSize { get { return BubbleTextSize(_scale,_bubbleSizeIndex,SpeakerStyle); } }
         /// <summary>圆角、尖角这些形状也跟着缩放，否则 2 倍尺寸下尖角小得像根毛。</summary>
         double BubbleShapeScale { get { return Math.Min(1.6, Math.Max(0.9, _scale)); } }
 
@@ -247,15 +275,16 @@ namespace UkagakaBangumi
         {
             if (_bubble == null) return;
             double s = BubbleShapeScale;
-            _padX = Math.Round(15 * s);
-            _padY = Math.Round(10 * s);
-            _tailH = Math.Round(12 * s);
+            _padX = Math.Round((SpeakerStyle?16:15)*s);
+            _padY = Math.Round((SpeakerStyle?11:10)*s);
+            _tailH = Math.Round((SpeakerStyle?13:12)*s);
             _bubbleContent.Margin = new Thickness(_padX, _padY + (_bubbleBelow ? _tailH : 0),
                 _padX, _padY + (_bubbleBelow ? 0 : _tailH));
             _bubbleText.MaxWidth = _bubbleMeasure.MaxWidth = BubbleTextMax;
             _bubbleMeasure.FontSize = _bubbleText.FontSize;
             _bubbleMeasure.LineHeight = _bubbleText.LineHeight;
             _bubbleScroll.MaxHeight = Math.Max(68, Math.Min(228, ScaledH * 0.45));
+            if(SpeakerStyle && _bubbleText.LineHeight>0)_bubbleScroll.MaxHeight=Math.Max(2,Math.Floor(_bubbleScroll.MaxHeight/_bubbleText.LineHeight))*_bubbleText.LineHeight;
             RebuildBubbleSkin();
             PositionBubble();
         }
@@ -270,35 +299,17 @@ namespace UkagakaBangumi
             double W = _bubble.ActualWidth, H = _bubble.ActualHeight;
             if (W < 4 || H < 4) return;
             double s = BubbleShapeScale;
-            double r = Math.Max(0, Math.Min(Math.Round(14 * s), Math.Min(W / 2, (H - _tailH) / 2)));
-            double th = _tailH;
-            double bodyH = Math.Max(r * 2 + 2, H - th);
-
-            // 尾巴跟着锚点走（_tailAt 是气泡内坐标）；留出圆角宽度，别贴着角
-            double half = Math.Min(Math.Round(10 * s), Math.Max(2, W / 2 - r - 2));
-            double ax = Math.Max(r + half + 2, Math.Min(W - r - half - 2, _tailAt));
-
-            var body = new RectangleGeometry(new Rect(0, 0, W, bodyH), r, r);
-            var tail = new PathGeometry();
-            var fig = new PathFigure
-            {
-                StartPoint = new Point(ax - half, bodyH - 1),
-                IsClosed = true,
-                IsFilled = true
-            };
-            // 两条二次曲线收成一个圆头的尖：风格跟圆角气泡是一套，不是硬邦邦的三角形
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(ax - half * 0.55, bodyH + th * 0.62), new Point(ax, bodyH + th), true));
-            fig.Segments.Add(new QuadraticBezierSegment(new Point(ax + half * 0.55, bodyH + th * 0.62), new Point(ax + half, bodyH - 1), true));
-            tail.Figures.Add(fig);
-
-            var geo = new CombinedGeometry(GeometryCombineMode.Union, body, tail);
-            // 气泡在立绘下方时整块轮廓上下翻个身：圆角矩形对称，尾巴就跑到上边去指着她了
-            if (_bubbleBelow) geo.Transform = new ScaleTransform(1, -1, W / 2, H / 2);
+            if(SpeakerStyle){
+                _bubbleSkin.Width=W;_bubbleSkin.Height=H;_bubbleSkin.Stretch=Stretch.Fill;
+                _bubbleSkin.Data=SpeechOutline(W,H,_tailH,_tailAt,Math.Round(19*s),_bubbleBelow);
+                _bubbleSkin.StrokeThickness=1.35;ArrangeRim();return;
+            }
+            var geo=ClassicOutline(W,H,_tailH,_tailAt,s,_bubbleBelow);
             _bubbleSkin.Width = W;
             _bubbleSkin.Height = H;
             _bubbleSkin.Stretch = Stretch.Fill;
             _bubbleSkin.Data = geo;
-            _bubbleSkin.StrokeThickness = Math.Round(1.1 * s, 1);
+            _bubbleSkin.StrokeThickness = Math.Round(1.1 * s, 1);ArrangeRim();
         }
 
         /// <summary>
@@ -317,6 +328,7 @@ namespace UkagakaBangumi
 
             _bubble.HorizontalAlignment = HorizontalAlignment.Left;
             if (Math.Abs(_bubble.Margin.Left - left) > 0.5) _bubble.Margin = new Thickness(left, 0, 0, 0);
+            SetHeadroom();
             _tailAt = anchor - left;                                    // 尾巴在气泡内的位置
             RebuildBubbleSkin();
         }
@@ -377,6 +389,7 @@ namespace UkagakaBangumi
             _selfTest = EnvOn("PET_SELFTEST");
             _root = FindRoot();
             Log("root=" + _root);
+            DiscoverPacks();
 
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -395,6 +408,7 @@ namespace UkagakaBangumi
             _statePath = Path.Combine(_root, "data", "state.json");
             LoadState();          // 先读尺寸，菜单勾选和窗口大小才能对
             _requestedScale = _scale;
+            LoadPeople();
             CheckCompanionImport();
             if (UV("first_seen", "") == "")
             {
@@ -417,6 +431,8 @@ namespace UkagakaBangumi
             Width = ScaledW;
             Height = ScaledH + 12;
             BuildUi();
+            IsVisibleChanged += delegate { if(_seq!=null)ArmSequence(); };
+            StateChanged += delegate { if(_seq!=null)ArmSequence(); };
             LocationChanged += delegate { PlaceNotes(); };
             LoadData();
             Log("ui built, sprite.Source=" + (_sprite.Source == null ? "NULL" : "ok") + " scale=" + _scale.ToString("0.##", CultureInfo.InvariantCulture));
@@ -464,7 +480,10 @@ namespace UkagakaBangumi
             if (!_selfTest)
             {
                 _panelHost = new PanelHost(_root, Log);
-                WritePetPresence();
+                try{WritePetCache("character-packs.json",new{generation=Guid.NewGuid().ToString("N")});}
+                catch(Exception ex){Log("initial catalog marker "+ex.GetType().Name);}
+                WritePetPresence();AnnounceBinding();
+                if(!String.IsNullOrEmpty(_parkedShell)&&!_profilesReadError)SaveState();
                 UsePanel(null, false);
                 var firstReminder = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 firstReminder.Tick += delegate { firstReminder.Stop(); CheckReminders(); };
@@ -477,17 +496,11 @@ namespace UkagakaBangumi
                 boot.Stop();
                 try
                 {
-                    OfferChatter(SayBoot);
+                    if(_profilesReadError)_showProfileWarning=true;
+                    else OfferChatter(SayBoot);
+                    TryStartupNotice();
                     Log("SayBoot ok bubble=" + _bubble.ActualWidth + "x" + _bubble.ActualHeight +
                         " win=" + ActualWidth + "x" + ActualHeight);
-                    if (_loadError != null)
-                    {
-                        string le = _loadError;
-                        _loadError = null;
-                        var et = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
-                        et.Tick += delegate { et.Stop(); Say(new Line(le, 2)); };
-                        et.Start();
-                    }
                     if (DebugFlag("PET_SNAPSHOT"))
                     {
                         try { Snapshot(Path.Combine(_root, "cache", "pet_render.png")); Log("snapshot saved"); }
@@ -815,7 +828,7 @@ namespace UkagakaBangumi
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 PanningMode = PanningMode.VerticalOnly
             };
-            AutomationProperties.SetName(_bubbleScroll, "TIARA 台词");
+            AutomationProperties.SetName(_bubbleScroll, SpeakerName+" 台词");
             // 气泡是「一整块形状」：圆角矩形和下面的小尾巴用 CombinedGeometry 合并成一条轮廓，
             // 再一次性填充 + 描边——所以描边是连续的、没有接缝，也就不存在「箭头和气泡分家」。
             _bubbleSkin = new System.Windows.Shapes.Path
@@ -865,6 +878,7 @@ namespace UkagakaBangumi
                 RenderTransform = _offset
             };
             _spriteLayout = new Canvas { ClipToBounds = true };
+            _spriteLayout.RenderTransform = _gestureScale;
             _spriteLayout.Children.Add(_sprite);
             _spriteLayout.Children.Add(_mouthImg);
             _art.Children.Add(_spriteLayout);
@@ -872,6 +886,7 @@ namespace UkagakaBangumi
 
             _art.MouseLeftButtonDown += OnSpriteDown;
             _art.MouseMove += OnSpriteMove;
+            _art.MouseEnter += delegate { NoticePointer(); };
             _art.MouseLeftButtonUp += OnSpriteUp;
             _art.MouseWheel += OnSpriteWheel;                 // 滚轮缩放（wheel 池的触发点）
             _art.MouseRightButtonUp += (s, e) => { ShowMenu(); e.Handled = true; };
@@ -886,20 +901,22 @@ namespace UkagakaBangumi
             };
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             var close = _bubbleClose = BubbleButton("×", "收起对话", true);
-            close.Click += delegate { DismissBubble(); };
+            close.Click += delegate { CloseConversation(); };
             DockPanel.SetDock(close, Dock.Right);
             header.Children.Add(close);
             _bubbleHeading = new TextBlock
             {
-                Text = "TIARA", FontFamily = new FontFamily("Georgia"), FontSize = 11,
+                Text = SpeakerName, FontFamily = new FontFamily("Georgia"), FontSize = 11,
                 FontWeight = FontWeights.Bold, Foreground = ActiveBubbleTheme.Accent, Margin = new Thickness(0, 0, 14, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            header.Children.Add(_bubbleHeading);
+            BuildBubbleBar(header);
             _bubbleContent = new StackPanel();
             _bubbleContent.Children.Add(header);
             _bubbleContent.Children.Add(_bubbleScroll);
             _bubbleContent.Children.Add(_choices);
+            _bubbleContent.Children.Add(_toolFooter);
+            _bubbleContent.Children.Add(_bubbleNotice);
             _bubble.Children.Add(_bubbleContent);
             _bubble.SizeChanged += delegate { PositionBubble(); };
 
@@ -921,9 +938,12 @@ namespace UkagakaBangumi
             _bubble.MouseEnter += delegate { if (_hideTimer != null) _hideTimer.Stop(); };
             _bubble.MouseLeave += delegate { ArmBubbleHide(); };
             _bubble.IsKeyboardFocusWithinChanged += delegate { ArmBubbleHide(); };
-            _bubble.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.Key == Key.Escape) { DismissBubble(); e.Handled = true; }
+                if (e.Key == Key.Escape && BubbleReading && !PanelOpen && (ContextMenu==null || !ContextMenu.IsOpen))
+                {
+                    CloseConversation(); e.Handled = true;
+                }
             };
 
             Grid.SetRow(_bubbleHost, 0);
@@ -932,7 +952,7 @@ namespace UkagakaBangumi
             grid.Children.Add(_art);
             Content = grid;
 
-            ApplyBubbleShape();
+            DressBubble();
             BuildMenu();
             BuildPopup();
         }
@@ -1218,6 +1238,8 @@ namespace UkagakaBangumi
             undo.IsEnabled = CanUndoProgress;
             menu.Items.Add(undo);
             menu.Items.Add(PetMenuAction("pet-appearance", AppearanceMenuLabel, OpenAppearance));
+            menu.Items.Add(PetMenuAction("pet-pack-library","角色包",OpenPackLibrary));
+            menu.Items.Add(PetMenuAction("pet-local-player", "动态立绘试演", OpenLocalGallery));
             menu.Items.Add(PetMenuAction("pet-recall", RecallMenuLabel, RecallFromTray));
             var recent = RecentMenuActions(_petPins);
             var promoted = new HashSet<string>(_petPins.Concat(recent));
@@ -1228,10 +1250,10 @@ namespace UkagakaBangumi
                 Item("打开补番清单", (s, e) => OpenWebPanel("?tab=catchup")),
                 promoted.Contains("web") ? null : Item(QuickName("web"), (s, e) => RunQuickAction("web"))));
             menu.Items.Add(Sub("和她聊聊",
-                Item("说句话", (s, e) => { Say(PickRandom(), true); ScheduleIdleTalk(); }),
+                Item("说句话", (s, e) => ChatWithTiara()),
                 Item("摸摸头", (s, e) => NadeSay()),
-                Item("喝杯茶", (s, e) => InviteToTea()),
-                Item("一起值日", (s, e) => OpenFocus(true)),
+                Item(VisitLabel, (s, e) => InviteToTea()),
+                Item(SharedTimer, (s, e) => OpenFocus(true)),
                 promoted.Contains("companion") ? null : Item(QuickName("companion"), (s, e) => RunQuickAction("companion")),
                 Item("最近台词", (s, e) => OpenCompanion(true)),
                 Item("猜拳", (s, e) => PlayRockPaperScissors()),
@@ -1243,7 +1265,7 @@ namespace UkagakaBangumi
                 Log("power_save=" + _powerSave);
                 SaveState();
                 QueueSettingsPatch("power_save", _powerSave);
-                Say(new Line(_powerSave ? "……電力、節約します。" : "……呼吸、再開します。", 0), true);
+                Say(PackVoice ? PersonaLine(_powerSave ? "powerOn":"powerOff") : new Line(_powerSave ? "……電力、節約します。" : "……呼吸、再開します。", 0), true);
             };
             var auto = Item("开机自启路径", (s, e) => OpenAutostartSettings());
             menu.Items.Add(Sub("桌宠设置", Item("常用菜单", (s, e) => OpenQuickMenuSettings()),
@@ -1270,7 +1292,7 @@ namespace UkagakaBangumi
                 string target = file == null ? Path.Combine(_root, sub) : Path.Combine(_root, sub, file);
                 if (file != null && !File.Exists(target))
                 {
-                    Say(new Line("……ファイルがありません。", 2), true);
+                    Say(new Line("找不到这个文件。", 2), true);
                     return;
                 }
                 System.Diagnostics.Process.Start("explorer.exe", file == null ? "\"" + target + "\"" : "/select,\"" + target + "\"");
@@ -1293,12 +1315,14 @@ namespace UkagakaBangumi
             if (Math.Abs(_scale - scale) < 0.001) return;
             double cx = Left + Width / 2;
             double bottom = _bubbleBelow ? Top + ScaledH : Top + Height;
+            bool swapPortrait = _activeSkin != null && PortraitFor(_shellName, _scale) != PortraitFor(_shellName, scale);
             _scale = scale;
             if (_art != null) { _art.Width = ScaledW; _art.Height = ScaledH; }
             Width = ScaledW;
             Height = ScaledH + 12;
             LayoutBubble(false);
-            ApplySpriteLayout();
+            if (swapPortrait) LoadShell();
+            else ApplySpriteLayout();
             // 气泡宽度与字号也得跟着改，否则小尺寸下气泡比窗口还宽
             if (_bubbleText != null)
             {
@@ -1308,7 +1332,7 @@ namespace UkagakaBangumi
             }
             if (_bubble != null) _bubble.MaxWidth = BubbleMaxW;
             PositionBubble();
-            ApplyBubbleShape();
+            if(_bubble!=null)ApplyBubbleTheme();
             Left = cx - Width / 2;
             Top = bottom - Height;
             Log("geom top=" + Math.Round(Top) + " h=" + Math.Round(Height) + " artTop=" + Math.Round(Top + Height - ScaledH));
@@ -1366,6 +1390,23 @@ namespace UkagakaBangumi
         // ================= 数据 =================
         /// <summary>today.txt 读失败时的提示，等窗口建好（boot 之后）再张嘴说</summary>
         string _loadError;
+        bool _showProfileWarning, _warnedAboutToday;
+        const string ProfileWarning="陪伴档案未能完整读取。手账已暂停保存，原文件仍保留。";
+        void TryStartupNotice(){
+            if(!_showProfileWarning && (_loadError==null || _warnedAboutToday))return;
+            if(_closing || !IsVisible || WindowState==WindowState.Minimized || _dragging ||
+                _speechPrompt!=null || BubbleReading || CompanionReading || _seq!=null ||
+                _appearanceWindow!=null || PanelOpen || AmbientDialogueQuiet)return;
+            if(_showProfileWarning){
+                _showProfileWarning=false;
+                Say(new Line(ProfileWarning,2),true,"手账只读");
+            }else if((DateTime.Now-_born).TotalSeconds>=3.2){
+                CheckTodayFile();
+                if(_loadError==null || BubbleReading)return;
+                _warnedAboutToday=true;
+                Say(new Line(_loadError,2),true,"今日番单");
+            }
+        }
 
         void LoadData()
         {
@@ -1374,6 +1415,7 @@ namespace UkagakaBangumi
             var fresh = new Dictionary<string, string>();
             try
             {
+                DateTime observedStamp=File.GetLastWriteTimeUtc(p);
                 foreach (string raw in File.ReadAllLines(p, Encoding.UTF8))
                 {
                     string line = raw.Trim();
@@ -1387,12 +1429,14 @@ namespace UkagakaBangumi
                     if (k != k.ToLowerInvariant()) fresh[k.ToLowerInvariant()] = v;   // 大小写归一
                 }
                 _vars = fresh;
-                _loadError = null;
+                _todayStamp=observedStamp;
+                _loadError=null;
+                _warnedAboutToday=false;
             }
             catch (Exception ex)
             {
                 // 构造期 _bubble 还没建，不能直接 Say：记下来，boot 之后再说
-                _loadError = "今天的番单读不出来……先照上一次的记。";
+                _loadError=_vars.ContainsKey("date")?"今天的番单读不出来，暂时显示上一次的排片。":"暂时读不到今天的番单，等排片生成后会重新载入。";
                 Log("today.txt read failed: " + ex.Message + " path=" + p + " keep=" + _vars.Count);
                 if (_vars.Count == 0)
                 {
@@ -1400,16 +1444,29 @@ namespace UkagakaBangumi
                     _vars["count"] = "0";
                 }
             }
-            Log("today.txt vars=" + _vars.Count + " summary=" + V("summary", "(none)"));
-            LoadShell();
+            Log("today.txt vars=" + _vars.Count);
+            if (_homeSkin == null || _homeSkin.Catalog == null || !BubbleReading) LoadShell();
             LoadTalks();
             _linesReady = false;
         }
 
-        /// <summary>读 data/talks.json —— 台词唯一真源，面板和桌宠共用一份</summary>
+        /// <summary>先读取角色包台词，旧版 data/talks.json 作为兼容后备</summary>
         void LoadTalks()
         {
+            _legacyPools.Clear();_dailyLinePositions.Clear();
             _talks = new Dictionary<string, object>();
+            _menuText = new Dictionary<string,string>();
+            ReadStationAddress();
+            if(Book!=null){
+                _talks=Book.pools;
+                object menu;
+                if(_talks.TryGetValue("menu",out menu)){
+                    var map=menu as Dictionary<string,object>;
+                    if(map!=null)foreach(var kv in map)_menuText[kv.Key]=Str(kv.Value);
+                }
+                BuildMenu();
+                return;
+            }
             string p = Path.Combine(_root, "data", "talks.json");
             try
             {
@@ -1492,7 +1549,7 @@ namespace UkagakaBangumi
         /** talks.json 读不到时的兜底池（保证桌宠永远不会没话说） */
         Line[] FallbackRandom()
         {
-            string nick = V("nickname", "会長");
+            string nick = Address;
             string wd = V("weekday_cn", "今天");
             int count = I("count");
             int behind = I("behind_count");
@@ -1536,7 +1593,10 @@ namespace UkagakaBangumi
                 if (d == null) continue;
                 string text = FillStatic(Tpl(d, "text"));
                 if (text.Length == 0) continue;
-                list.Add(new Line(text, FaceIndex(Tpl(d, "face"))));
+                var tag=Tpl(d,"delivery");
+                bool original=Book!=null&&!Station;
+                bool voice=!PersonalPools.Contains(key)&&(!original||!Tpl(d,"text").Contains("{"));
+                list.Add(new Line(text, FaceIndex(Tpl(d, "face"))).Styled(original&&String.IsNullOrEmpty(tag)?"auto":tag,voice));
             }
             return list.Count > 0 ? list.ToArray() : null;
         }
@@ -1551,11 +1611,12 @@ namespace UkagakaBangumi
         string FillStatic(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("{nickname}", V("nickname", "会長"))
+            string summary=PackVoice && I("count")==0 && I("behind_count")==0?Book.emptySchedule:V("summary","");
+            return s.Replace("{nickname}", Address).Replace("{character}",SpeakerName)
                     .Replace("{weekday}", V("weekday_cn", "今天"))
                     .Replace("{count}", V("count", "0"))
-                    .Replace("{summary}", V("summary", ""))
-                    .Replace("{quote}", V("quote", ""));
+                    .Replace("{summary}",summary)
+                    .Replace("{quote}", PackVoice?"":V("quote", ""));
         }
 
         /** 通用占位符。用户态变量（好感/次数/心情）必须每次说话现取，否则「第 N 次」永远停在启动那一刻。 */
@@ -1602,7 +1663,7 @@ namespace UkagakaBangumi
                 var candidates = alternatives.Length > 0 ? alternatives : pool;
                 Line l = candidates[_rnd.Next(candidates.Length)];
                 _lastPoolLine[key] = l.Text;
-                return new Line(FillCtx(l.Text, ctx), l.Face);
+                l.Text=FillCtx(l.Text,ctx);return l;
             }
             return new Line(FillCtx(fallback, ctx), face);
         }
@@ -1649,15 +1710,21 @@ namespace UkagakaBangumi
         void NadeSay()
         {
             if ((DateTime.Now - _lastNade).TotalMilliseconds < 800) { Log("nade 冷却中，忽略"); return; }
-            _lastNade = DateTime.Now;
+            int today=0;
+            Line reply=default(Line);
+            if(!ChangePage(_roleRevision,delegate{
+                ResetDailyVars();today=UI("nade_today")+1;
+                SetU("nade_today",today.ToString());
+                SetU("nade_total",(UI("nade_total")+1).ToString());
+                AwardTouchAffinity(1);
+                Tickle("nade");
+                if(PackVoice)reply=StagePackReply(CharacterTouch(today));
+            }))return;
+            _lastNade=DateTime.Now;
             Touch();
-            int today = UI("nade_today") + 1;
-            SetU("nade_today", today.ToString());
-            SetU("nade_total", (UI("nade_total") + 1).ToString());
-            AwardTouchAffinity(1);
-            SaveState();
             RefreshCompanion();
 
+            if(reply.Recorded){Say(reply,true);return;}
             Line[] pool = Pool("nade");
             bool has = false;
             Line pick = new Line("嗯。", 0);
@@ -1671,38 +1738,44 @@ namespace UkagakaBangumi
             if (!has && _headpat != null && _headpat.Length > 0) { pick = _headpat[_rnd.Next(_headpat.Length)]; has = true; }
             if (today == 1 && RelationshipStage > 0)
             {
-                string[] reactions = { "", "轻一点。……嗯，这样就好。", "会长今天也来了。再待一会儿吧。", "嗯。我知道是你。" };
+                string[] reactions = { "", "轻一点。……嗯，这样就好。", "你今天也来了。再待一会儿吧。", "嗯。我知道是你。" };
                 pick = new Line(reactions[RelationshipStage], RelationshipStage == 1 ? FaceIndex("bashful") : 1);
             }
-            Tickle("nade");
             if (CheckNosebleed()) { Hop(); Log("nade today=" + today + " → 鼻血"); return; }
-            Say(pick, true);
-            Hop();
+            Say(new Line(pick.Text, GestureFace(PetGesture.Pat)).WithCue(PortraitCue.Pat), true);
+            PlayPetGesture(PetGesture.Pat);
             Log("nade today=" + today + " total=" + UI("nade_total") + " affinity=" + UI("affinity"));
+        }
+
+        Line HugReply()
+        {
+            Line[] hug = Pool("hug");
+            if (hug != null && hug.Length > 0) return hug[_rnd.Next(hug.Length)];
+            if (_dclick != null && _dclick.Length > 0) return _dclick[_rnd.Next(_dclick.Length)];
+            return new Line("……唔。", 1);
         }
 
         /// <summary>双击＝抱一下。亲密度涨得比摸头快，偶尔会早とちり（先想歪再自己纠正）。</summary>
         void HugSay()
         {
+            Line reply=default(Line);
+            if(!ChangePage(_roleRevision,delegate{
+                ResetDailyVars();Tickle("hug");AwardTouchAffinity(3);
+                SetU("hug_total",(UI("hug_total")+1).ToString());
+                if(PackVoice)reply=StagePackReply(HugReply());
+            }))return;
             Touch();
-            Tickle("hug");
-            AwardTouchAffinity(3);
-            SetU("hug_total", (UI("hug_total") + 1).ToString());
-            SaveState();
             RefreshCompanion();
             if (CheckNosebleed()) { Hop(); return; }
 
-            Line[] hug = Pool("hug");
-            Line pick = new Line("……唔。", 1);
-            if (hug != null && hug.Length > 0) pick = hug[_rnd.Next(hug.Length)];
-            else if (_dclick != null && _dclick.Length > 0) pick = _dclick[_rnd.Next(_dclick.Length)];
+            Line pick = reply.Recorded ? reply : HugReply();
 
             // 抱到第 3 次起，会先误会一句再自己纠正（早とちり）
-            if (UI("hug_total") % 3 == 0) { MisreadSay(pick); return; }
+            if (!PackVoice && UI("hug_total") % 3 == 0) { MisreadSay(pick.WithCue(PortraitCue.Hug)); return; }
 
-            SayWithChoices(pick,
+            SayWithChoices(pick.WithCue(PortraitCue.Hug),
                 new Choice("再抱一下", delegate { HideChoices(); HugSay(); }),
-                new Choice("够了", delegate { HideChoices(); Say(PickFrom("soft", null, 1, "……嗯。我记着。"), true); }));
+                new Choice("就到这里", delegate { HideChoices(); Say(PickFrom("soft", null, 1, "……嗯。我记着。"), true); }));
             Hop();
             Log("hug total=" + UI("hug_total") + " affinity=" + UI("affinity"));
         }
@@ -1710,11 +1783,14 @@ namespace UkagakaBangumi
         /// <summary>早とちり：先把话说歪，过一会儿自己纠正回来。</summary>
         void MisreadSay(Line first)
         {
+            int role=_roleRevision;
             Say(first, true);
+            string opening = _full;
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.2) };
             t.Tick += delegate
             {
                 t.Stop();
+                if (role!=_roleRevision || !BubbleReading || IsHeld || _full != opening || _dailyPrompt != DailyPrompt.None || _bubbleIsReminder || AmbientDialogueQuiet) return;
                 Say(PickFrom("misreadFix", null, 2, "……不。是我误会了。……抱歉。"), true);
                 Log("misread corrected");
             };
@@ -1724,6 +1800,7 @@ namespace UkagakaBangumi
         /// <summary>只说一句 misreadGuess，用来演示「先想歪」——同步/记满后偶尔用。</summary>
         void MisreadHint()
         {
+            if(PackVoice)return;
             Line[] g = Pool("misreadGuess");
             if (g == null || g.Length == 0) return;
             SayWithChoices(g[_rnd.Next(g.Length)],
@@ -1742,27 +1819,39 @@ namespace UkagakaBangumi
 
         void PokeSay()
         {
+            Line reply=default(Line);
+            if(!ChangePage(_roleRevision,delegate{
+                ResetDailyVars();Tickle("poke");
+                if(PackVoice)SetU("poke_today",(UI("poke_today")+1).ToString(CultureInfo.InvariantCulture));
+                SetU("poke_total",(UI("poke_total")+1).ToString(CultureInfo.InvariantCulture));
+                if(PackVoice)reply=StagePackReply(PokeReply());
+            }))return;
             Touch();
-            Tickle("poke");
-            if (CheckNosebleed()) return;
-            int nextPoke = UI("poke_total") + 1;
+            if(CheckNosebleed())return;
+            if(reply.Recorded){
+                if(_companionTab==1)RefreshCompanion();
+                Say(reply,true);return;
+            }
+            Line fallback=PokeReply();
+            Say(fallback,true);
+            if(fallback.Cue==PortraitCue.Proud)SaveState();
+        }
+
+        Line PokeReply()
+        {
+            int nextPoke=UI("poke_total");
             // 每点到整十次换一句「被夸」的反应（praise 池）——借这个节点说话，不新增计数。
             // 30 分钟只换一次：连点穿过 100/110/120 时不该一句接一句地念。
             if (nextPoke >= 10 && nextPoke % 10 == 0 && Pool("praise") != null && Cooled("say_praise", 30))
             {
                 MarkCool("say_praise");
-                SetU("poke_total", nextPoke.ToString());
-                Say(PickPool("praise", null, 1, "……被夸了。……再、再说一次？"), true);
-                SaveState();
-                return;
+                return PickPool("praise", null, 1, "……被夸了。……再、再说一次？").WithCue(PortraitCue.Proud);
             }
             Line[] pool = Pool("poke");
             Line pick = new Line("嗯？", 3);
             if (pool != null && pool.Length > 0) pick = pool[_rnd.Next(pool.Length)];
             else if (_click != null && _click.Length > 0) pick = _click[_rnd.Next(_click.Length)];
-            Say(pick, true);
-            SetU("poke_total", nextPoke.ToString());
-            SaveState();
+            return pick.WithCue(PortraitCue.Poke);
         }
 
         // ================= 人格变量：妄想 / 慌张 / 鼻血 =================
@@ -1776,6 +1865,7 @@ namespace UkagakaBangumi
         /// <summary>心情：给规则引擎与菜单文案用，不单独持久化</summary>
         string Mood()
         {
+            if(PackVoice)return "calm";
             if (UI("fluster") >= 40) return "flustered";
             if (UI("imagination") >= 60) return "dreamy";
             return "calm";
@@ -1783,6 +1873,7 @@ namespace UkagakaBangumi
 
         void Tickle(string kind)
         {
+            if(PackVoice)return;
             int img = UI("imagination");
             int flu = UI("fluster");
             if (kind == "nade") { img += 2; flu += 1; }
@@ -1805,6 +1896,7 @@ namespace UkagakaBangumi
         /// <summary>每分钟衰减一次（妄想慢、慌张快）</summary>
         void DecayPersona()
         {
+            if(PackVoice)return;
             double sec = (DateTime.Now - _lastPersonaDecay).TotalSeconds;
             if (sec < 60) return;
             _lastPersonaDecay = DateTime.Now;
@@ -1818,6 +1910,7 @@ namespace UkagakaBangumi
         /// <summary>到线就说一次鼻血（返回 true 表示这次说了，调用方别再叠别的话）</summary>
         bool CheckNosebleed()
         {
+            if(PackVoice)return false;
             if (UI("imagination") < 60 || UI("fluster") < 40) return false;
             if ((DateTime.Now - _lastNosebleed).TotalMinutes < 10) return false;
             _lastNosebleed = DateTime.Now;
@@ -1840,7 +1933,7 @@ namespace UkagakaBangumi
             var ctx = new Dictionary<string, string>();
             ctx["count"] = V("count", "0");
             ctx["pending"] = V("behind_count", "0");
-            Say(PickFrom("menuOpen", ctx, 0, "案件簿，在这里。"), true);
+            Say(PickFrom("menuOpen", ctx, 0, "目录在这里。"), true);
             // 待看数 > 0 时再补一句 pending：迟 2.6 秒说，免得跟上面那句互顶；10 分钟一次
             int pending = I("behind_count");
             if (pending > 0 && Cooled("say_pending", 10))
@@ -1864,13 +1957,6 @@ namespace UkagakaBangumi
                 var c1 = new Dictionary<string, string>();
                 c1["name_cn"] = name ?? "";
                 Say(PickFrom("catchupFull", c1, 1, "这一部，看完了。……记录我改了。"), true);
-                // 看完一部之后偶尔会想歪：以为你要走了
-                if (_rnd.Next(2) == 0)
-                {
-                    var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.4) };
-                    t.Tick += delegate { t.Stop(); MisreadHint(); };
-                    t.Start();
-                }
                 return;
             }
             if (recent >= 3)
@@ -1880,7 +1966,7 @@ namespace UkagakaBangumi
                 if (I("behind_count") > 0 && Cooled("say_worry", 30))
                 {
                     MarkCool("say_worry");
-                    Say(PickPool("worry", null, 3, "……是不是太累了。今天到此为止，我批准。"), true);
+                    Say(PickPool("worry", null, 3, "去窗边歇一会儿吧。"), true);
                     Tickle("bump");
                     return;
                 }
@@ -1895,13 +1981,13 @@ namespace UkagakaBangumi
             ctx["seen"] = seen.ToString();
             ctx["total"] = total.ToString();
             Line l = PickFrom("bump", ctx, 0, (name ?? "这部") + "记到 " + seen + "/" + total + " 了。");
-            Say(new Line(FillCtx(l.Text, ctx), l.Face), true);
+            l.Text=FillCtx(l.Text,ctx);Say(l.WithCue(PortraitCue.Noted),true);
         }
 
         /// <summary>静置太久：她自己找话说一句（20 分钟一次）</summary>
         void MaybeIdleSay()
         {
-            if (!_idleChatter || AmbientQuiet) return;
+            if (!_idleChatter || AmbientQuiet || (AutomaticRest && PortraitIdleSeconds >= 300)) return;
             // 5 分钟没被碰过就说一句 idleLong；同一句话至少要隔 15 分钟
             // （原来是 20/20，配上「说话也算活动」的老逻辑等于永远不会触发）
             if ((DateTime.Now - _lastTouch).TotalMinutes < 5) return;
@@ -1955,11 +2041,12 @@ namespace UkagakaBangumi
         void DelaySay(string pool, int face, string fallback, string cdKey, double cdMinutes,
             Func<bool> stillWanted)
         {
+            int role=_roleRevision;
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2600) };
             t.Tick += delegate
             {
                 t.Stop();
-                if (stillWanted != null && !stillWanted()) return;
+                if (role!=_roleRevision || (stillWanted != null && !stillWanted())) return;
                 OfferChatter(delegate
                 {
                     if (stillWanted != null && !stillWanted()) return;
@@ -1978,6 +2065,7 @@ namespace UkagakaBangumi
         /// <summary>妄想/慌张越过高位线（口径同 Mood 与 CheckNosebleed：60 / 40）时补一句</summary>
         void QueueHighSay()
         {
+            if(PackVoice)return;
             if (UI("imagination") >= 60)
                 DelaySay("imaginationHigh", 4, "……咳。刚才那个画面，是业务需要才想的。",
                     "say_img_high", 30, delegate { return UI("imagination") >= 60; });
@@ -2068,6 +2156,7 @@ namespace UkagakaBangumi
 
         bool IsBirthdayToday()
         {
+            if(Station)return false;
             string b = SettingValue("birthday");
             if (string.IsNullOrEmpty(b)) return false;
             string today = DateTime.Now.ToString("MM-dd");
@@ -2103,8 +2192,8 @@ namespace UkagakaBangumi
                 _ruleAt[key] = now;
                 object fc;
                 string face = r.TryGetValue("face", out fc) ? Str(fc) : "normal";
-                Log("命中规则 #" + i + " " + Str(txt));
-                result = new Line(Fill(Str(txt)), FaceIndex(face));
+                Log("命中规则 #" + i);
+                result = new Line(Fill(Str(txt)), FaceIndex(face)).Styled(Tpl(r,"delivery"),Str(txt).IndexOf('{')<0);
                 return true;
             }
             return false;
@@ -2176,10 +2265,10 @@ namespace UkagakaBangumi
         void SayBoot()
         {
             if (AmbientQuiet || !_idleChatter) return;
-            string nick = V("nickname", "会長");
+            string nick = Address;
             string wd = V("weekday_cn", "今天");
             int count = I("count");
-            string summary = V("summary", "");
+            string summary = FillStatic("{summary}");
             string date = V("date", "");
 
             var ctx = new Dictionary<string, string>();
@@ -2193,12 +2282,12 @@ namespace UkagakaBangumi
             var seq = new List<Line>();
             bool everBefore = _lastBootDate.Length > 0 || UI("affinity") > 0;
             seq.Add(everBefore ? RelationshipGreeting(ctx) :
-                PickFrom("firstBoot", ctx, 0, "初次见面。我是TIARA，替你记住每一部番什么时候播。"));
+                PickFrom("firstBoot", ctx, 0, "初次见面。我是"+SpeakerName+"。"));
 
             // 第一次运行补一句自介（selfIntro 池）。用 _lastBootDate 判「从没启动过」，
             // 而不是 first_seen：后者是 CheckMilestone 在开机时才补写的，判首次会晚一步。
             if (!everBefore && Pool("selfIntro") != null)
-                seq.Add(PickPool("selfIntro", ctx, 0, "副会长，TIARA。你的观看记录，我保管着。"));
+                seq.Add(PickPool("selfIntro", ctx, 0, "我叫"+SpeakerName+"，以后一起看吧。"));
 
             if (count > 0)
             {
@@ -2221,7 +2310,7 @@ namespace UkagakaBangumi
             {
                 string bn = V("behind1_name", "");
                 ctx["behind"] = behind.ToString();
-                ctx["name_cn"] = bn;
+                ctx["name_cn"] = bn; ctx["behind_name"] = bn;
                 seq.Add(PickFrom("todayBehind", ctx, 3,
                     "落后 " + behind + " 部没补" + (bn.Length > 0 ? "，" + bn + " 差得最多" : "") + "。"));
             }
@@ -2243,7 +2332,9 @@ namespace UkagakaBangumi
                     "接下来是 " + nextName + "，" + V("next_time", "--:--") + "。"));
             }
 
-            _lastBootDate = date;
+            seq[0] = seq[0].WithCue(PortraitCue.Hello);
+            if (seq.Count > 1) seq[1] = seq[1].WithCue(PortraitCue.Read);
+            _lastBootDate = String.IsNullOrEmpty(date)?TodayTag():date;
             SaveState();
             RunSequence(seq, 0);
         }
@@ -2254,37 +2345,59 @@ namespace UkagakaBangumi
 
         void RunSequence(List<Line> seq, int i)
         {
+            CancelSequence();
             _seq = seq;
             _seqAt = i;
             StepSequence();
         }
 
+        bool _sequenceLine;
         void StepSequence()
         {
-            if (_seq == null || _seqAt >= _seq.Count) { _seq = null; return; }
-            bool wasChatter = _speakingChatter;
-            _speakingChatter = true;
-            try { Say(_seq[_seqAt], false); }
-            finally { _speakingChatter = wasChatter; }
-            _seqAt++;
-            if (_seq != null && _seqAt < _seq.Count)
+            if (_seq == null || _seqAt >= _seq.Count) { CancelSequence(); return; }
+            if (_seqTimer != null) _seqTimer.Stop();
+            Line line = _seq[_seqAt++];
+            if (_seqAt == _seq.Count) _seq = null;
+            bool previous = _speakingChatter;
+            _speakingChatter = _sequenceLine = true;
+            try { Say(line, false); }
+            finally { _sequenceLine = false; _speakingChatter = previous; }
+            ArmSequence();
+        }
+
+        void ArmSequence()
+        {
+            if (_seqTimer != null) _seqTimer.Stop();
+            if (_seq == null || IsHeld || _bubbleTimeIndex == 3 || !BubbleReading || !IsVisible ||
+                WindowState == WindowState.Minimized || _closing) return;
+            if (_seqTimer == null)
             {
-                if (_seqTimer == null)
+                _seqTimer = new DispatcherTimer();
+                _seqTimer.Tick += delegate
                 {
-                    _seqTimer = new DispatcherTimer();
-                    _seqTimer.Tick += delegate { _seqTimer.Stop(); StepSequence(); };
-                }
-                _seqTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(2600, 1400 + _seq[_seqAt - 1].Text.Length * 90));
-                _seqTimer.Stop();
-                _seqTimer.Start();
+                    _seqTimer.Stop();
+                    if (_seq == null || IsHeld || !BubbleReading || _bubbleTimeIndex == 3 || _closing ||
+                        !IsVisible || WindowState == WindowState.Minimized) return;
+                    if ((_speechIsBubble && _speechPrompt != null) || (_typer != null && _typer.IsEnabled) ||
+                        _bubble.IsMouseOver || _bubble.IsKeyboardFocusWithin)
+                    {
+                        _seqTimer.Interval = TimeSpan.FromMilliseconds(180);
+                        _seqTimer.Start();
+                        return;
+                    }
+                    StepSequence();
+                };
             }
-            else _seq = null;
+            int minimum = _bubbleTimeIndex==1 ? 15000 : _bubbleTimeIndex==2 ? 30000 : 2600;
+            _seqTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(minimum,1400+_textElements.Length*90));
+            _seqTimer.Start();
         }
 
         void CancelSequence()
         {
             _seq = null;
             if (_seqTimer != null) _seqTimer.Stop();
+            if(_bubbleNext!=null)_bubbleNext.Visibility=Visibility.Collapsed;
         }
 
         /// <summary>气泡里的一颗按钮（= 伪春菜的 OnChoiceSelect 选项）</summary>
@@ -2343,13 +2456,25 @@ namespace UkagakaBangumi
                 var pill = BubbleButton(c.Label, c.Label, false);
                 pill.Margin = new Thickness(0, 3, 5, 0);
                 Choice cap = c;
+                int offeredRevision=_roleRevision;
                 pill.Click += delegate
                 {
+                    if (!BubbleReading || !_choices.Children.Contains(pill)) return;
+                    if(_dailyPrompt==DailyPrompt.Tea && cap.Fn!=null){
+                        // Keep the question visible until the selected activity commits.
+                        if(!ReadyForRole(offeredRevision))return;
+                        cap.Fn();
+                        if(BubbleReading && _choices.Children.Contains(pill) && _memoryNotice.Length>0)
+                            LineNotice(_memoryNotice);
+                        return;
+                    }
                     Log("choice picked: " + cap.Label);
                     DismissBubble();
                     if (cap.Fn != null) cap.Fn();
                 };
                 _choices.Children.Add(pill);
+                AutomationProperties.SetAutomationId(pill,"bubble-choice-"+_choices.Children.Count);
+                WatchBubbleControl(pill);
             }
             _choices.Visibility = Visibility.Visible;
             // 选择肢是挂上去之后才有高度的：重新量一次窗口，否则按钮落在窗口外，点了没反应（「卡住」就是这个）
@@ -2393,11 +2518,13 @@ namespace UkagakaBangumi
             _choices.Visibility = Visibility.Collapsed;
         }
 
-        /// <summary>气泡上浮 + 淡入，八十毫秒的差别，但看着像「她开口了」而不是「字突然刷出来」。</summary>
-        void ShowBubble()
+        // A continuation inherits the current entrance, even if the previous
+        // line was interrupted before the first fade finished.
+        void ShowBubble(bool continuing)
         {
             if (_bubbleHost == null) return;
             _bubbleHost.Visibility = Visibility.Visible;
+            if (continuing && !ReducePetMotion) return;
             _bubbleHost.BeginAnimation(OpacityProperty, null);
             _bubbleHost.Opacity = 1;
             var tt = _bubbleHost.RenderTransform as TranslateTransform;
@@ -2414,7 +2541,7 @@ namespace UkagakaBangumi
                 new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
             tt.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(_bubbleBelow ? -5 : 5, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
-            Log("bubble shown rect=" + _bubbleHost.PointToScreen(new Point(0, 0)) + " size=" +
+            if(_selfTest || DebugFlag("PET_DEBUG_HIT"))Log("bubble shown rect=" + _bubbleHost.PointToScreen(new Point(0, 0)) + " size=" +
                 Math.Round(_bubbleHost.ActualWidth) + "x" + Math.Round(_bubbleHost.ActualHeight) +
                 " win=" + Math.Round(Left) + "," + Math.Round(Top) + " " + Math.Round(Width) + "x" + Math.Round(Height));
         }
@@ -2432,10 +2559,20 @@ namespace UkagakaBangumi
 
         void DismissBubble()
         {
+            if(HasPlayer && _displayedRevision==_roleRevision && _displayedOwner==_who && (!_voiceOwnsTrack||_speechIsBubble)
+               && _localIdx>=0 && Packs.Players[_localIdx].Owner.motions.resetParameters.Length>0)
+                PlayLocal("Idle:0");
+            ResetLineTools();
+            CancelSequence();
+            _textFollow=false;
+            if(_speechIsBubble)StopCompanionSpeech("已停止朗读。");
+            if(!_voiceOwnsTrack)EndLocalTrack();
+            _dailyPrompt = DailyPrompt.None;
             if (_hideTimer != null) _hideTimer.Stop();
-            if (_typer != null) _typer.Stop();
+            StopTyping();
             HideChoices();
             HideBubble();
+            ResetPortraitMotion();
             Mouth(false);
             SetFace(_curFace);
             ApplyHeight(false);
@@ -2443,8 +2580,10 @@ namespace UkagakaBangumi
 
         void CompleteBubbleText()
         {
-            if (_typer != null) _typer.Stop();
-            _bubbleText.Text = _full;
+            StopTyping();
+            _bubbleText.Text = Displayed(_full);
+            if(_textFollow)FollowNewText();
+            EndTypedLine();
             Mouth(false);
             SetFace(_curFace);
             ArmBubbleHide();
@@ -2453,13 +2592,14 @@ namespace UkagakaBangumi
         void ArmBubbleHide()
         {
             if (_hideTimer != null) _hideTimer.Stop();
-            if (_bubbleHost.Visibility != Visibility.Visible || (_typer != null && _typer.IsEnabled)
+            if (IsHeld || _seq!=null || _speechIsBubble || _bubbleHost.Visibility != Visibility.Visible || (_typer != null && _typer.IsEnabled)
                 || _bubble.IsMouseOver || _bubble.IsKeyboardFocusWithin
-                || (!_bubbleIsReminder && _choices.Visibility == Visibility.Visible) || _bubbleTimeIndex == 3) return;
+                || (!_bubbleIsReminder && _dailyPrompt == DailyPrompt.None && _choices.Visibility == Visibility.Visible)
+                || _bubbleTimeIndex == 3) return;
             if (_hideTimer == null)
             {
                 _hideTimer = new DispatcherTimer();
-                _hideTimer.Tick += delegate { DismissBubble(); };
+                _hideTimer.Tick += delegate { _hideTimer.Stop(); if(!IsHeld)DismissBubble(); };
             }
             double minimum = _bubbleTimeIndex == 0 ? 6 : _bubbleTimeIndex == 1 ? 15 : 30;
             if (_bubbleIsReminder) minimum = Math.Max(15, minimum);
@@ -2472,49 +2612,88 @@ namespace UkagakaBangumi
 
         void Say(Line l, bool userCall, string reminderHeading = null)
         {
+            PresentLine(l,userCall,reminderHeading,false);
+        }
+        void PresentLine(Line l,bool userCall,string reminderHeading,bool fromBook)
+        {
+            if(IsHeld && !userCall && !_sequenceLine)return;
+            bool continuing=BubbleReading;
+            bool keepPin=_sequenceLine && IsHeld;
+            ResetLineTools();
+            _bubblePinned=keepPin;
             // 台词里的 {nade_today}/{affinity} 这类，池子在 BuildLines 时已经缓存过静态占位符了；
             // 用户态变量留到这一刻才填，不然「今天是第 N 次」会一直说启动时的数字。
-            l.Text = reminderHeading == null ? Fill(l.Text ?? "") : (l.Text ?? "");
+            if(_speechIsBubble || (_speechPrompt!=null && LiveRole)) StopCompanionSpeech("朗读已结束。");
+            EndLocalTrack();
+            l.Text = !fromBook && !l.Recorded && reminderHeading == null ? Fill(l.Text ?? "") : (l.Text ?? "");
             if (l.Text.Length == 0) l.Text = "……";
+            if(Book!=null && (Station || LiveRole || !String.IsNullOrEmpty(l.DeliveryKey))){
+                var cue=reminderHeading==null?l.Cue:PortraitCue.Reminder;
+                var emotion=SelectDelivery(Book,l.Text,l.DeliveryKey,l.Face,cue);
+                // Classify once. A fallback face is a rendering choice, not a new
+                // emotional cue for the animated portrait or an invitation to reclassify the line.
+                if(String.IsNullOrEmpty(l.DeliveryKey)||l.DeliveryKey=="auto")l.DeliveryKey=emotion.Key;
+                ActionRule rule;
+                if(Book.actions!=null && Book.actions.TryGetValue(emotion.Key,out rule) && !String.IsNullOrEmpty(rule.face))
+                    l.Face=FaceIndex(rule.face);
+            }
+            EndDrowsy();
+            _dailyPrompt = DailyPrompt.None;
             _bubbleIsChatter = _speakingChatter;
             _bubbleIsReminder = reminderHeading != null;
-            _bubbleHeading.Text = reminderHeading ?? "TIARA";
+            _bubbleHeading.Text = reminderHeading ?? SpeakerName;
             // 这里故意不 Touch()：说话不再算「用户活动」，否则每隔 45-90 s 一句空闲台词
             // 会把 _lastTouch 一直刷新，5 分钟静置档/省电档永远进不去，idleLong 池也永远轮不到。
-            if (userCall) CancelSequence();   // 被点就被点，不再按剧本念
+            if (userCall && !_bubbleIsReminder) _lastPortraitInput = DateTime.Now;
+            if (!_sequenceLine) CancelSequence();
             if (_hideTimer != null) _hideTimer.Stop();
-            if (_typer != null) _typer.Stop();
+            StopTyping();
             HideChoices();
             BuildLinesIfNeeded();
             SetFace(l.Face);
+            StartPortraitLine(l);
+
             Mouth(true);                                       // 打字期间显口型层
-            Log("say face=" + l.Face + " " + (l.Text ?? ""));
-            _lastSpoken = l.Text ?? "";
-            _full = l.Text ?? "";
-            if (!_bubbleIsReminder) RememberLine(_full);
+            if (_selfTest || EnvOn("PET_DEBUG")) Log("say face=" + l.Face + " length=" + l.Text.Length + " theme="+_bubbleThemeIndex+" role="+_who);
+            _displayedLine=l;
+            _displayedOwner=_who;
+            _displayedRevision=_roleRevision;
+            if(!fromBook)_lastSpoken=l.Text;
+            _full=l.Text;
+            if(!_bubbleIsReminder && !fromBook && !l.Recorded)RememberLine(_full);
             _textElements = StringInfo.ParseCombiningCharacters(_full);
-            _bubbleMeasure.Text = _full;
-            _bubbleText.Text = "";
+            _bubbleNext.Visibility=_seq!=null && _seqAt<_seq.Count?Visibility.Visible:Visibility.Collapsed;
+            PickHeadroom();
+            DressBubble();
+            BalanceShortLine();
+            _textFollow=!_bubbleIsReminder && !ReducePetMotion;
+            _bubbleMeasure.Text = Displayed(_full);
+            // UpdateLayout and resizing a layered window can pump a render.
+            // Install readable content before either operation, never a blank.
+            _bubbleText.Text = _textFollow ? FirstGlyph() : _bubbleMeasure.Text;
             _bubbleScroll.ScrollToTop();
             _bubbleHost.Visibility = Visibility.Visible;
             ApplyHeight(true);
-            ShowBubble();
-            if (ReducePetMotion || _bubbleIsReminder) { CompleteBubbleText(); return; }
-            _typed = 1;
-            _bubbleText.Text = _full.Substring(0, _textElements.Length > 1 ? _textElements[1] : _full.Length);
-            if (_typer == null)
-            {
-                _typer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
-                _typer.Tick += (s, e) =>
-                {
-                    _typed += Math.Max(1, (int)Math.Ceiling(_textElements.Length / 120.0));
-                    if (_typed >= _textElements.Length) CompleteBubbleText();
-                    else _bubbleText.Text = _full.Substring(0, _textElements[_typed]);
-                };
-            }
-            _typer.Stop();
-            _typer.Start();
+            ShowBubble(continuing);
+            if(fromBook && !UsesSmoothEntry(_who))PlayLocal("Idle:0");
+            PlayLineText(l);
+        }
 
+        string FirstGlyph()
+        {
+            return Displayed(_textElements.Length > 1 ? _full.Substring(0, _textElements[1]) : _full);
+        }
+
+        void PlayLineText(Line l)
+        {
+            _typed=0;
+            bool narrated=StartSpokenLine(l);
+            if (narrated || ReducePetMotion || _bubbleIsReminder) { _textFollow=false;CompleteBubbleText(); return; }
+            _typed = 1;
+            ArticulateText();
+            UpdateTextMouth();
+            StartTyping();
+            TickPortrait();
         }
 
         /// <summary>
@@ -2557,7 +2736,27 @@ namespace UkagakaBangumi
             _bubbleBelow = below;
             ApplyBubbleShape();          // 尾巴方向/尺寸在这里统一算
             _art.Height = ScaledH;
-            Log("bubble below=" + below);
+            if (_selfTest || EnvOn("PET_DEBUG")) Log("bubble below=" + below);
+        }
+
+        // Reserve space in the transparent outer window only. Both rows of the
+        // inner grid still size to the actual art and measured card. A taller
+        // card can grow the reservation until dismissal, within this work area.
+        double ReadingBand(double measured, double room)
+        {
+            double previous = Math.Max(0, Height - ScaledH);
+            double rows = Math.Max(0, 2 * _bubbleText.LineHeight - _bubbleMeasure.DesiredSize.Height);
+            double reserve = Math.Max(previous, measured + Math.Ceiling(rows));
+            return Math.Max(measured, Math.Min(reserve, Math.Floor(room)));
+        }
+
+        void SetReadingBounds(bool below, double band, double artTop)
+        {
+            LayoutBubble(below);
+            double nextHeight = ScaledH + band;
+            if (Math.Abs(Height - nextHeight) > 0.01) Height = nextHeight;
+            double nextTop = below ? artTop : artTop + ScaledH - Height;
+            if (Math.Abs(Top - nextTop) > 0.01) Top = nextTop;
         }
 
         /// <summary>
@@ -2575,8 +2774,14 @@ namespace UkagakaBangumi
                 double band = 0;
                 try
                 {
+                    // The text and button panels may have invalidated only their
+                    // direct parents. Settle all pending measures before computing
+                    // the window height, especially after a short choices row.
+                    _bubbleHost.UpdateLayout();
+                    _bubbleHost.InvalidateMeasure();
                     _bubbleHost.Measure(new Size(Width, double.PositiveInfinity));
-                    band = _bubbleHost.DesiredSize.Height;
+                    band = Math.Max(_bubbleHost.DesiredSize.Height,_bubble.DesiredSize.Height+20);
+                    band = Math.Max(band, _bubble.ActualHeight+20);
                 }
                 catch { band = 0; }
                 if (band < 30)
@@ -2593,30 +2798,23 @@ namespace UkagakaBangumi
                     // 屏幕上根本没有空位（比如 200% 下立绘就占掉大半屏）：
                     // 让气泡叠在立绘上方那片空间里——宁可盖住一点头发，也不许顶走立绘、更不许出屏。
                     LayoutBubbleOverlay();
+                    ProtectFace();
                     Height = ScaledH + 12;
                     Top = bottom - Height;
                     Log("bubble overlay band=" + Math.Round(band) + " roomAbove=" + Math.Round(roomAbove));
                     return;
                 }
-                if (band <= roomAbove)
+                if (band <= roomAbove && !(_bubbleBelow && band <= roomBelow && Height - ScaledH > roomAbove))
                 {
-                    // 上方放得下：窗口往上长，立绘屏幕位置一点不动
-                    LayoutBubble(false);
-                    Height = ScaledH + band;
-                    Top = bottom - Height;
+                    SetReadingBounds(false, ReadingBand(band, roomAbove), artTop);
                     return;
                 }
-                // 上方放不下但下方放得下：气泡翻到下方，窗口顶边不动 —— 立绘照样不动
-                LayoutBubble(true);
-                Height = ScaledH + band;
-                Top = artTop;
-                Log("bubble below (roomAbove=" + Math.Round(roomAbove) + " band=" + Math.Round(band) + ")");
+                SetReadingBounds(true, ReadingBand(band, roomBelow), artTop);
                 return;
             }
-            if (_bubbleBelow) LayoutBubble(false);
-            if (Math.Abs(h - Height) < 0.5) return;
-            Height = h;
-            Top = bottom - Height;
+            if (_bubbleBelow || (_uiRoot!=null && _art!=null && _bubbleHost!=null && Grid.GetRow(_art)==Grid.GetRow(_bubbleHost))) LayoutBubble(false);
+            if (Math.Abs(h - Height) >= 0.5) Height = h;
+            if (Math.Abs(Top - (bottom - Height)) > 0.01) Top = bottom - Height;
         }
 
         DispatcherTimer _hideTimer;
@@ -2639,7 +2837,8 @@ namespace UkagakaBangumi
                     _idleTalk.Stop();
                     // 只在「真的没人动」的时候自言自语：鼠标刚碰过、正在拖、窗口在托盘里都跳过，
                     // 免得一边打字一边弹气泡（那会让静置档永远进不去）。
-                    if (!_dragging && IsVisible && (DateTime.Now - _lastTouch).TotalSeconds >= 90)
+                    if (!_dragging && IsVisible && (DateTime.Now - _lastTouch).TotalSeconds >= 90 &&
+                        !(AutomaticRest && PortraitIdleSeconds >= 300))
                         OfferChatter(() => Say(PickRandom()));
                     ScheduleIdleTalk();
                 };
@@ -2922,7 +3121,7 @@ namespace UkagakaBangumi
             }
             if (catchup.Count > 0) list.Children.Add(ScheduleHeading("待补完 · " + catchup.Count + " 部", false));
             foreach (string entry in catchup) list.Children.Add(ScheduleNote(entry));
-            var quote = V("quote", "");
+            var quote = PackVoice ? "" : V("quote", "");
             if (quote.Length > 0)
             {
                 list.Children.Add(ScheduleHeading("今日一句", false));
@@ -3173,7 +3372,7 @@ namespace UkagakaBangumi
         // 单击动作延后执行：WPF 会先把双击的第一下 MouseUp 派给我们，如果当场就摸头，
         // 紧接着的第二下又抱一次，好感一次 +2/+3 +4，两句话还互相顶。等 DoubleClickTime 的大半再动手。
         DispatcherTimer _clickDelay;
-        string _pendingHit;
+        string _pendingHit, _spokenHit;
 
         void QueueClick(string hit)
         {
@@ -3190,8 +3389,14 @@ namespace UkagakaBangumi
                     string h = _pendingHit;
                     _pendingHit = null;
                     if (h == null) return;
-                    if (h == "head" || h == "face") Post("OnMouseClick" + (h == "head" ? "Head" : "Face"));
-                    else Post("OnMouseClickBody");
+                    int beforeSpeech=_utterance,expectedBinding=_roleRevision;
+                    var pack=Registered(_who);
+                    _spokenHit=pack!=null && pack.motions.spokenHits ? h : null;
+                    try{
+                        if (h == "head" || h == "face") Post("OnMouseClick" + (h == "head" ? "Head" : "Face"));
+                        else Post("OnMouseClickBody");
+                    }finally{_spokenHit=null;}
+                    if(expectedBinding==_roleRevision && beforeSpeech==_utterance && _dailyPrompt==DailyPrompt.None)PlayHit(h);
                 };
             }
             _clickDelay.Stop();
@@ -3221,7 +3426,7 @@ namespace UkagakaBangumi
             }
             ApplyScale(next);
             Log("wheel: scale=" + Math.Round(_scale, 2));
-            if (Cooled("say_wheel", 10))
+            if (!IsHeld && Cooled("say_wheel", 10))
             {
                 MarkCool("say_wheel");
                 Say(PickPool("wheel", null, 2, "……放大是要干什么。"), true);
@@ -3236,7 +3441,7 @@ namespace UkagakaBangumi
                 CancelClick();          // 第二下已到：把第一下的「摸头/戳」撤掉，只留「抱」，别把好感算两遍
                 BuildLinesIfNeeded();
                 // 双击＝抱一下：比摸头更亲，涨好感也更快
-                HugSay();
+                if (!KeepDailyPrompt()) HugSay();
                 e.Handled = true;
                 return;
             }
@@ -3272,29 +3477,34 @@ namespace UkagakaBangumi
                 BuildLinesIfNeeded();
                 string hit = RegionAt(e.GetPosition(_sprite));
                 // "none" = 点在立绘外（缩放后窗口比立绘宽的边角），当成没点着，别乱说话
-                if (hit == "none") { e.Handled = true; SaveState(); return; }
+                if (hit == "none") { e.Handled = true; return; }
                 QueueClick(hit);     // 延后一点执行：双击的第一下也会到这里，等第二次 down 来取消
             }
             else
             {
                 FitDisplayScale();
                 RecordScreenPosition(true);
+                SaveState();
             }
             e.Handled = true;
-            SaveState();
         }
 
-        void Hop() { if (!ReducePetMotion) _hopT = 0; }
+        void Hop() { if (!HasPlayer && !ReducePetMotion) _hopT = 0; }
 
         // ================= 定时器：呼吸 + 跳 =================
         // 省电档（settings.json 的 power_save，或托盘菜单切换）：
-        //   常驻 20fps → 只有「窗口可见 + 前台 + 不在拖动 + 最近 60 秒有过交互」时全速，
-        //   其余时间降到 4fps；省电档下再砍到 2fps 且暂停呼吸。
+        //   交互与短动作使用 20 fps，静置后呼吸降到 2 fps，休息时停下。
+        //   隐藏、省电和减弱动画期间暂停立绘动作。
         bool _powerSave = false;
         DateTime _lastTouch = DateTime.Now;
 
         /// <summary>摸头、拖动、说话、弹菜单都算「用户在看着」，重新计时。</summary>
-        void Touch() { _lastTouch = DateTime.Now; }
+        void Touch()
+        {
+            _lastTouch = DateTime.Now;
+            _drowsyShown = false;
+            EndDrowsy();
+        }
 
         // ================= 事件总线 =================
         // 三个定时器职责分开：33 ms 只管画面、1 s 派发秒/分/刻、60 s 轮到点提醒与跨日。
@@ -3330,14 +3540,16 @@ namespace UkagakaBangumi
                     CheckTestReminder();
                     TickDesktopVisibility();
                     TryPresentReminders(UnixNow());
+                    TryStartupNotice();
                     TryChatter();
+                    TryDrowsy();
                     TickNotes();
                     break;
                 case "OnMinuteChange":
                     TickHolidayLetter(DateTime.Now);
                     if (_companionContent != null && _companionTab == 0 && _openStory == null && _affinityDay.date != AffinityDate())
                         RefreshCompanion();
-                    WritePetPresence();
+                    WritePetPresence();AnnounceBinding();
                     CheckSettingsFile();               // 面板改了尺寸/省电，1 分钟内跟上
                     if (PanelOpen) RefreshDesktopSchedule();
                     break;
@@ -3350,20 +3562,22 @@ namespace UkagakaBangumi
                     CheckNewDay();
                     break;
                 case "OnMouseClickHead":
-                    NadeSay();
+                    if (!KeepDailyPrompt()) NadeSay();
                     break;
                 case "OnMouseClickFace":
-                    PokeSay();
+                    if (!KeepDailyPrompt()) PokeSay();
                     break;
                 case "OnMouseClickBody":
-                    if (_click != null && _click.Length > 0) Say(_click[_rnd.Next(_click.Length)], true);
+                    if (KeepDailyPrompt()) break;
+                    if (_spokenHit=="foot" && Book!=null && Book.pools.ContainsKey("foot"))Say(PersonaLine("foot",3),true);
+                    else if (_click != null && _click.Length > 0) Say(_click[_rnd.Next(_click.Length)], true);
                     else Say(PickRandom(), true);
                     break;
                 case "OnTrayBump":
                     BumpShow(e.Arg, null, 1);
                     break;
                 case "OnMenuOpen":
-                    if (!AmbientQuiet && ChatterCanSpeak) SayMenuOpen();
+                    if (ChatterCanSpeak && !AmbientDialogueQuiet) SayMenuOpen();
                     break;
                 case "OnBumpRapid":
                     Tickle("bump");
@@ -3375,7 +3589,7 @@ namespace UkagakaBangumi
                     MaybeIdleSay();
                     break;
                 case "OnOpenPanel":
-                    if ((DateTime.Now - _lastPanelSay).TotalSeconds > 90)
+                    if (!IsHeld && (DateTime.Now - _lastPanelSay).TotalSeconds > 90)
                     {
                         _lastPanelSay = DateTime.Now;
                         Say(PickFrom("openPanel", null, 0, "番组表，打开着。"), true);
@@ -3433,21 +3647,43 @@ namespace UkagakaBangumi
             _ticker.Tick += (s, e) =>
             {
                 bool hidden = !IsVisible || WindowState == WindowState.Minimized;
+                UpdateLocalSurface(hidden);
+                if (HasPlayer && !hidden)
+                {
+                    if (_ticker.Interval.TotalMilliseconds != 150) _ticker.Interval=TimeSpan.FromMilliseconds(150);
+                    return;
+                }
                 double quietFor = (DateTime.Now - _lastTouch).TotalSeconds;
                 // 三档：刚交互过 20fps / 静了 1 分钟 2fps（保个呼吸感）/ 静了 5 分钟彻底不动
                 //      省电档直接 0。只有真人动作（摸头、拖动、点菜单、点脸）才 Touch()；
                 //      说话本身不算活动，否则 45-90s 一句的闲话会把这里永远钉在 20fps。
-                if (ReducePetMotion) { _hopT = -1; _offset.Y = 0; return; }
-                int want = _powerSave || quietFor > 300 ? 0 : (quietFor < 60 && !hidden ? 20 : 2);
+                if (ReducePetMotion || _powerSave || hidden)
+                {
+                    if (_ticker.Interval.TotalMilliseconds != 250) _ticker.Interval = TimeSpan.FromMilliseconds(250);
+                    ResetPortraitMotion();
+                    if (_gestureScale.HasAnimatedProperties) _gestureScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    _gestureScale.ScaleY = 1;
+                    _hopT = -1;
+                    _offset.Y = 0;
+                    if (ReducePetMotion && _typer != null && _typer.IsEnabled) CompleteBubbleText();
+                    return;
+                }
+                if (_ticker.Interval.TotalMilliseconds != 50) _ticker.Interval = TimeSpan.FromMilliseconds(50);
+                TickPortrait();
+                bool active = _portraitRig != null && (_performanceTime.ElapsedMilliseconds - _cueStart < 1400 ||
+                    (_typer != null && _typer.IsEnabled) || _speechPrompt != null);
+                int want = active || quietFor < 60 ? 20 : quietFor > 300 ? 0 : 2;
                 if (want != _lastWant) { _lastWant = want; Log("fps tier=" + want + " quiet=" + Math.Round(quietFor)); }
 
                 if (want <= 0)
                 {
-                    if (_offset.Y != 0 && _hopT < 0) _offset.Y = 0;   // 归位一次就够
+                    _gestureScale.ScaleY = 1;
+                    _hopT = -1;
+                    _offset.Y = 0;
                     return;
                 }
 
-                // 帧率靠「隔几帧真的动一次」实现：定时器始终 50ms，省电时只是大部分帧直接 return
+                // 低频呼吸只更新位移，眨眼与口型分别由经过时间控制。
                 int every = Math.Max(1, 20 / want);
                 if (++_tickSkip < every) return;
                 _tickSkip = 0;
@@ -3461,7 +3697,8 @@ namespace UkagakaBangumi
                     if (_hopT >= 1) { _hopT = -1; }
                     else hop = -20 * Math.Sin(Math.PI * _hopT);
                 }
-                _offset.Y = breathe + hop;
+                _gestureScale.ScaleY = 1 + breathe / ScaledH;
+                _offset.Y = hop;
             };
             _ticker.Start();
         }
@@ -3477,9 +3714,9 @@ namespace UkagakaBangumi
             try
             {
                 if (!File.Exists(_statePath)) return;
-                var ser = new JavaScriptSerializer { MaxJsonLength = 1024 * 1024 };
+                var ser = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
                 var d = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(_statePath, Encoding.UTF8));
-                if (d == null) return;
+                if (d == null) throw new InvalidDataException("state");
                 object v;
                 if (d.TryGetValue("left", out v)) { double l; if (double.TryParse(Str(v), NumberStyles.Float, CultureInfo.InvariantCulture, out l)) _savedLeft = l; }
                 if (d.TryGetValue("top", out v)) { double t; if (double.TryParse(Str(v), NumberStyles.Float, CultureInfo.InvariantCulture, out t)) _savedTop = t; }
@@ -3515,15 +3752,17 @@ namespace UkagakaBangumi
                     if (vd != null) foreach (var kv in vd) _user[kv.Key] = Str(kv.Value);
                     Log("vars=" + _user.Count + " affinity=" + UV("affinity", "0") + " nade_total=" + UV("nade_total", "0"));
                 }
+                ReadLivePreferences(ser,d);
+                ReadVoiceOptions(ser,d);
                 LoadCompanionState(ser, d);
                 LoadDesktopExtras(ser, d);
                 LoadDesktopWindow(ser, d);
                 LoadDesktopActivities(ser, d);
                 LoadCompanionPresentation(ser, d);
-                ResetDailyVars();
+                LoadPages(ser,d);
                 Log("state left=" + _savedLeft + " top=" + _savedTop + " lastBoot=" + _lastBootDate + " layer=" + _layer);
             }
-            catch (Exception ex) { Log("state load failed " + ex.Message); }
+            catch (Exception ex) { _profilesReadError=true; Log("state load failed " + ex.Message); }
         }
 
         void LoadState()
@@ -3565,58 +3804,70 @@ namespace UkagakaBangumi
         /// <summary>PET_SELFTEST=1 时置位：只读自检——不写 state.json、不打写接口、不跑会改库的 node</summary>
         bool _selfTest;
 
-        bool SaveState()
+        bool SaveState() { return !_applyingImport && !_stagingPage && CommitState(); }
+
+        string CaptureStateJson()
         {
-            if (string.IsNullOrEmpty(_statePath) || _selfTest) return false;
-            try
+            Dispatcher.VerifyAccess();
+            // Top 要按「收起气泡时的窗口」记：气泡展开时窗口是向上长高的，Top 已经被减掉 band，
+            // 直接存会让宠物每启动/退出一次往上漂一个气泡的高度（100% ≈ 108~120 DIP）。
+            double restTop = RestingTop;
+            RecordScreenPosition();
+            var state = new Dictionary<string, object>
             {
-                // Top 要按「收起气泡时的窗口」记：气泡展开时窗口是向上长高的，Top 已经被减掉 band，
-                // 直接存会让宠物每启动/退出一次往上漂一个气泡的高度（100% ≈ 108~120 DIP）。
-                double restTop = RestingTop;
-                RecordScreenPosition();
-                var state = new Dictionary<string, object>
-                {
-                    { "last_boot_date", _lastBootDate }, { "layer", _layer }, { "power_save", _powerSave },
-                    { "reminded", _reminded }, { "vars", _user },
-                    { "reminder_scanned_at", _reminderScannedAt },
-                    { "pending_reminders", _pendingReminders },
-                    { "companion_import", _companionImport }, { "stories", _storyProgress }, { "recent_lines", _recentLines },
-                    { "affinity_daily", _affinityDay }, { "focus_duty", _focusDuty },
-                    { "first_duty", _firstDuty }, { "favorite_lines", _favoriteLines },
-                    { "new_year_letter", _newYearLetter },
-                    { "speech_rate", _speechRate }, { "speech_muted", _speechMuted },
-                    { "idle_chatter", _idleChatter }, { "hourly_chatter", _hourlyChatter },
-                    { "bubble_time", _bubbleTimeIndex }, { "reduce_motion", _reduceMotion },
-                    { "focus_until", _focusUntil }, { "focus_paused_seconds", _focusPausedSeconds }, { "quiet_until", _quietUntil },
-                    { "quiet_periods", _quietPeriods },
-                    { "reminder_tray_only", _reminderTrayOnly }, { "desktop_notes", _notes },
-                    { "desktop_shell", _shellName }, { "bubble_theme", _bubbleThemeIndex }, { "bubble_size", _bubbleSizeIndex },
-                    { "last_screen", _lastScreen }, { "screen_positions", _screenPositions },
-                    { "notes_sort", _notesSort }, { "focus_minutes", _focusMinutes },
-                    { "hide_fullscreen", _hideFullscreen }, { "recall_hotkey", _recallKeyEnabled },
-                    { "tray_pins", _trayPins }, { "pet_pins", _petPins }, { "recent_quick", _recentQuick }
-                };
-                if (!double.IsNaN(Left)) state["left"] = Math.Round(Left, 2);
-                else if (_savedLeft != double.MinValue) state["left"] = _savedLeft;
-                if (!double.IsNaN(restTop)) state["top"] = Math.Round(restTop, 2);
-                else if (_savedTop != double.MinValue) state["top"] = _savedTop;
-                if (_lastProgressRevision != null) state["last_progress_revision"] = _lastProgressRevision;
-                if (_previousShellName != null) state["previous_shell"] = _previousShellName;
-                if (!_scaleFromEnv) state["pet_scale"] = Math.Round(_requestedScale, 2);
-                WritePetJson(_statePath, state);
-                return true;
-            }
-            catch (Exception ex) { Log("state save failed " + ex.Message); return false; }
+                { "last_boot_date", _lastBootDate }, { "layer", _layer }, { "power_save", _powerSave },
+                { "reminded", _reminded }, { "vars", _user },
+                { "reminder_scanned_at", _reminderScannedAt },
+                { "pending_reminders", _pendingReminders },
+                { "companion_import", _companionImport }, { "stories", _storyProgress }, { "recent_lines", _recentLines },
+                { "affinity_daily", _affinityDay }, { "focus_duty", _focusDuty },
+                { "first_duty", _firstDuty }, { "favorite_lines", _favoriteLines },
+                { "new_year_letter", _newYearLetter },
+                { "speech_rate", _speechRate }, { "speech_muted", _speechMuted },
+                { "idle_chatter", _idleChatter }, { "hourly_chatter", _hourlyChatter },
+                { "bubble_time", _bubbleTimeIndex }, { "reduce_motion", _reduceMotion },
+                { "focus_until", _focusUntil }, { "focus_paused_seconds", _focusPausedSeconds }, { "quiet_until", _quietUntil },
+                { "quiet_periods", _quietPeriods },
+                { "reminder_tray_only", _reminderTrayOnly }, { "desktop_notes", _notes },
+                { "desktop_shell", _shellName }, { "bubble_theme", _bubbleThemeIndex }, { "bubble_size", _bubbleSizeIndex },
+                { "last_screen", _lastScreen }, { "screen_positions", _screenPositions },
+                { "notes_sort", _notesSort }, { "focus_minutes", _focusMinutes },
+                { "hide_fullscreen", _hideFullscreen }, { "recall_hotkey", _recallKeyEnabled },
+                { "tray_pins", _trayPins }, { "pet_pins", _petPins }, { "recent_quick", _recentQuick }
+            };
+            if (!double.IsNaN(Left)) state["left"] = Math.Round(Left, 2);
+            else if (_savedLeft != double.MinValue) state["left"] = _savedLeft;
+            if (!double.IsNaN(restTop)) state["top"] = Math.Round(restTop, 2);
+            else if (_savedTop != double.MinValue) state["top"] = _savedTop;
+            state["live_mouth"]=_mouthEnabled;
+            state["auto_local_voice"]=_autoVoice;
+            state["playback_fps"] = _playerFps;
+            state["pointer_follow"] = _followMode;
+            state["auto_poses"] = _autoPoses;
+            state["rest_poses"] = _restPoses;
+            state["portrait_a"] = _portraitA;
+            state["portrait_c"] = _portraitC;
+            if (_lastLamp != null) state["last_lamp"] = _lastLamp;
+            if (_lastProgressRevision != null) state["last_progress_revision"] = _lastProgressRevision;
+            if (_previousShellName != null) state["previous_shell"] = _previousShellName;
+            if (!_scaleFromEnv) state["pet_scale"] = Math.Round(_requestedScale, 2);
+            SavePeople(state);
+            return new JavaScriptSerializer{MaxJsonLength=16*1024*1024}.Serialize(state);
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
-            SaveState();
+            bool saved = SaveState();
+            if (!saved && HasPendingRecent) Log("state exit: pending recent lines could not be committed");
             if (_tray != null) { try { _tray.Visible = false; _tray.Dispose(); } catch { } _tray = null; }
             base.OnClosing(e);
             if (!e.Cancel)
             {
                 _closing = true;
+                StopRecentWrites();
+                StopTyping();
+                EndLocalTrack();
+                UnloadLocalSurface();
                 StopCompanionSpeech("已停止朗读。");
                 if (_localSpeech != null) _localSpeech.Dispose();
                 IntPtr handle = new WindowInteropHelper(this).Handle;
@@ -3653,6 +3904,7 @@ namespace UkagakaBangumi
 
         void CheckSettingsFile()
         {
+            if(File.Exists(Path.Combine(_root,"data",".migration-pending.json")))return;
             CheckTodayFile();
             if (_settingsWritePending || _appearanceSavePending || File.Exists(Path.Combine(_root, "data", ".migration-pending.json"))) return;
             try
@@ -3667,6 +3919,7 @@ namespace UkagakaBangumi
                 double sc;
                 if (d == null) return;
                 _settingsStamp = st;
+                _quietCheckedMinute = -1;
                 object ps;
                 if (d.TryGetValue("power_save", out ps))
                 {
@@ -3726,17 +3979,14 @@ namespace UkagakaBangumi
                 string tp = Path.Combine(_root, "ghost", "master", "today.txt");
                 if (!File.Exists(tp)) return;
                 DateTime st = File.GetLastWriteTimeUtc(tp);
-                if (st == _todayStamp) return;
-                bool first = _todayStamp == default(DateTime);
-                if (first) { _todayStamp = st; return; }  // 构造时已经读取初始快照
-                // 启动静默期推迟刷新，下一次检查仍需看到这次变更。
-                if ((DateTime.Now - _born).TotalSeconds < 10) return;
+                if (_loadError==null && st==_todayStamp) return;
+                // A first successful snapshot after a failed read must actually be loaded.
+                if (_loadError==null && (DateTime.Now-_born).TotalSeconds<10) return;
                 LoadData();
                 if (_loadError != null) return;
-                _todayStamp = st;
                 Log("today.txt changed -> reloaded, count=" + I("count"));
                 if (I("count") > 0 && V("next_name", "").Length > 0)
-                    Say(new Line { Text = "数据更新了。" + V("summary", ""), Face = FaceIndex("normal") });
+                    OfferChatter(() => Say(PackVoice?PersonaLine("refresh"):new Line("数据更新了。" + V("summary", ""), FaceIndex("normal"))));
             }
             catch (Exception ex) { Log("today watch failed " + ex.Message); }
         }
@@ -3873,7 +4123,7 @@ namespace UkagakaBangumi
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             try
             {
-                File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(data), new UTF8Encoding(false));
+                File.WriteAllText(tmp, new JavaScriptSerializer{MaxJsonLength=16*1024*1024}.Serialize(data), new UTF8Encoding(false));
                 if (File.Exists(file)) File.Replace(tmp, file, null);
                 else File.Move(tmp, file);
             }
@@ -4210,7 +4460,7 @@ namespace UkagakaBangumi
                             BuildLines();
                             _linesReady = true;
                             if (PanelOpen) RefreshPopup();
-                            Say(PickFrom("syncOk", null, 1, "顺手把番组表更新了。"));
+                            OfferChatter(()=>Say(PickFrom("syncOk",null,1,"顺手把番组表更新了。")));
                             Log("autosync done count=" + V("count", "0"));
                         }));
                     }
@@ -4612,8 +4862,8 @@ namespace UkagakaBangumi
 
         void ShowProgressFeedback(string message, int face, params Choice[] choices)
         {
-            if (IsVisible) SayWithChoices(new Line(message, face), choices);
-            else Notify("UkaDesk · 观看进度", message);
+            if (IsVisible && !IsHeld) SayWithChoices(new Line(message, face), choices);
+            else if (!IsHeld || !AmbientDialogueQuiet) Notify("UkaDesk · 观看进度", message);
         }
 
         void ScheduleFeedback(string message)
@@ -4672,21 +4922,30 @@ namespace UkagakaBangumi
                     if (PanelOpen) RefreshDesktopSchedule();
                     return;
                 }
-                if (!string.IsNullOrEmpty(revision))
-                {
-                    _lastProgressRevision = revision;
-                    SaveState();
-                }
+                bool canUndo=!string.IsNullOrEmpty(revision) && (!result.ContainsKey("undo_available")||
+                    StateValue<bool>(serializer,result,"undo_available"));
+                bool backupFailed=result.ContainsKey("backup_saved") && !StateValue<bool>(serializer,result,"backup_saved");
+                _lastProgressRevision=canUndo?revision:null;
+                SaveState();
                 string feedback = "已保存 · 《" + who + "》已看 " + count + (finished ? "，已看完。" : "。");
-                if (delta > 0 && finished && StateValue<bool>(serializer, result, "became_finished"))
+                if(backupFailed)feedback+="\n备份未写入，请检查磁盘。";
+                if(!canUndo){
+                    feedback+="\n没有本次撤销快照。";
+                    ShowProgressFeedback(feedback,2);
+                }
+                else if(IsHeld)
                 {
-                    ShowProgressFeedback(feedback, 1,
-                        new Choice("归档", () => ArchiveCompleted(port, id, who)),
-                        new Choice("撤销", () => UndoLast(revision)));
+                    // A delayed panel response must not detach the user’s pinned line.
+                    ShowProgressFeedback(feedback,1);
+                }
+                else if (delta > 0 && finished && StateValue<bool>(serializer, result, "became_finished"))
+                {
+                    ShowFinale(port, id, who, revision, feedback);
                 }
                 else if (quickRecord)
                 {
-                    ShowProgressFeedback(feedback, 1, new Choice("撤销", () => UndoLast(revision)));
+                    ShowProgressFeedback(PackVoice ? feedback+"\n"+PersonText("quick") : feedback, 1, new Choice("撤销", () => UndoLast(revision)));
+                    if (IsVisible && BubbleReading) ChangeCue(PortraitCue.Noted);
                 }
                 else if (delta > 0)
                 {
@@ -4710,12 +4969,9 @@ namespace UkagakaBangumi
             string body = "{\"action\":\"archive\",\"id\":" + JsonEncode(id) + "}";
             PostJsonAsync("http://127.0.0.1:" + port + "/api/watch/lifecycle", body, delegate (string resp)
             {
-                if (resp == null || !resp.Contains("\"state\":\"archived\""))
-                {
-                    Say(new Line("未能归档《" + name + "》，可以到番库确认它的状态。", 2), true);
-                    return;
-                }
-                Say(new Line("《" + name + "》已归档，可以在番库找到。", 1), true);
+                bool ok=resp!=null && resp.Contains("\"state\":\"archived\"");
+                string message=ok?"《"+name+"》已归档，可以在番库找到。":"未能归档《"+name+"》，可以到番库确认它的状态。";
+                ShowProgressFeedback(message,ok?1:2);
             });
         }
 
@@ -4875,6 +5131,8 @@ namespace UkagakaBangumi
             undo.Enabled = CanUndoProgress;
             menu.Items.Add(undo);
             menu.Items.Add(TrayMenuAction("tray-appearance", AppearanceMenuLabel, OpenAppearance));
+            menu.Items.Add(TrayMenuAction("tray-pack-library","角色包",OpenPackLibrary));
+            menu.Items.Add(TrayMenuAction("tray-local-player", "动态立绘试演", OpenLocalGallery));
             menu.Items.Add(TrayMenuAction("tray-recall", RecallMenuLabel, RecallFromTray));
             var recent = RecentMenuActions(_trayPins);
             var promoted = new HashSet<string>(_trayPins.Concat(recent));
@@ -5087,7 +5345,7 @@ namespace UkagakaBangumi
             // 收尾时如果已经过了 23 点、今天还没道过晚安，就先说 goodnight（一天一次）；否则说常规告别句
             if (!TryGoodnight()) Say(PickFrom("close", null, 0, "记好了。明天见。"));
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2800) };
-            t.Tick += delegate { t.Stop(); SaveState(); Close(); };
+            t.Tick += delegate { t.Stop(); Close(); };
             t.Start();
         }
     }

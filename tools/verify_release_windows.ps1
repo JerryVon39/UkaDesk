@@ -50,7 +50,11 @@ function Start-IsolatedPet($root, $expected, [scriptblock]$check) {
     try {
         $instance = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalized))).Replace('-', '').ToLowerInvariant()
     } finally { $sha.Dispose() }
-    $pet = Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $priorWebProfile = $env:WEBVIEW2_USER_DATA_FOLDER
+    try {
+        $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $work ('webview-' + [guid]::NewGuid().ToString('N'))
+        $pet = Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    } finally { $env:WEBVIEW2_USER_DATA_FOLDER = $priorWebProfile }
     try {
         $origin = $null
         $portFile = Join-Path $root 'cache/panel_port.txt'
@@ -115,12 +119,38 @@ if (@(Compare-Object @('library.json','settings.json','talks.json','today.json')
     throw 'Unexpected files in public portable data.'
 }
 Assert-EmptySnapshot (Join-Path $current 'data/today.json')
+if ([version]$version -ge [version]'0.89.1') {
+    foreach ($asset in 'player/index.html','player/player.mjs','player/shiori-atlas.png',
+             'pet/Microsoft.Web.WebView2.Core.dll','pet/Microsoft.Web.WebView2.Wpf.dll',
+             'pet/WebView2Loader.dll','pet/WebView2-LICENSE.txt','pet/WebView2-NOTICE.txt',
+             'characters/tiara/character.json','characters/bindings.json','lib/shiori-default.json') {
+        if (!(Test-Path -LiteralPath (Join-Path $current $asset) -PathType Leaf)) { throw "Missing asset: $asset" }
+    }
+    $packs = @(Get-ChildItem -LiteralPath (Join-Path $current 'characters') -Directory)
+    $person = Get-Content -LiteralPath (Join-Path $current 'characters/tiara/character.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($packs.Count -ne 1 -or $person.name -cne '栞' -or $person.id -cne 'tiara') { throw 'Expected only Shiori in the public package.' }
+    $talks = Get-Content -LiteralPath (Join-Path $current 'data/talks.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (!($talks.firstBoot.text -match '栞')) { throw 'Unexpected first greeting.' }
+    if (Get-ChildItem -LiteralPath $current -File -Recurse | Where-Object { $_.Name -match '(?i)\.moc3$|\.cmo3$|^oml-|^live2dcubismcore|^LOCAL-ONLY\.' }) {
+        throw 'Unexpected non-public character assets.'
+    }
+}
 if (!$PortableOnly) {
     $ghostRoot = Join-Path $sspInstall 'ghost/tiara-yaya'
     New-Item -Path (Split-Path -Parent $ghostRoot) -ItemType Directory -Force | Out-Null
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $releaseDir $ssp.path), $ghostRoot)
     Assert-EmptySnapshot (Join-Path $ghostRoot 'ghost/master/today.json')
     if (!(Test-Path -LiteralPath (Join-Path $ghostRoot 'install.txt'))) { throw 'Public SSP install metadata is missing.' }
+    if ([version]$version -ge [version]'0.89.1') {
+        if (!(Select-String -LiteralPath (Join-Path $ghostRoot 'ghost/master/descript.txt') -Pattern '^sakura\.name,栞\s*$' -Encoding UTF8)) {
+            throw 'Unexpected SSP character.'
+        }
+        foreach ($id in 0..6) {
+            $surface = "shell/master/surface$id.png"
+            if ((Get-FileHash -LiteralPath (Join-Path $current $surface)).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $ghostRoot $surface)).Hash) { throw "Shell mismatch: $surface" }
+        }
+    }
     foreach ($name in 'install.txt', 'ghost/master/descript.txt', 'shell/master/descript.txt') {
         $text = [IO.File]::ReadAllText((Join-Path $ghostRoot $name))
         if (!$text.Contains("`r`n") -or $text -match '(?<!\r)\n|\r(?!\n)') {
@@ -179,6 +209,13 @@ try {
     }
     Start-IsolatedPet $current $version {
         param($origin)
+        if ([version]$version -ge [version]'0.89.1') {
+            $binding = Join-Path $current 'cache/active-character.json'
+            for ($i = 0; $i -lt 60 -and !(Test-Path -LiteralPath $binding); $i++) { Start-Sleep -Milliseconds 200 }
+            $default = Get-Content -LiteralPath $binding -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($default.id -cne 'tiara' -or $default.shell -cne 'master') { throw 'Expected default Shiori automatic framing.' }
+            Write-Output 'Default Shiori character loaded.'
+        }
         $before = (Invoke-RestMethod "$origin/api/migration").migration
         foreach ($state in 'watching', 'paused', 'archived', 'planned', 'dropped', 'removed') {
             if (@($before.library.$state | Where-Object { $_ }).Count) { throw 'Public portable library is not empty.' }
@@ -192,6 +229,10 @@ try {
                 throw 'The portable catalog is missing the first or current quarter.'
             }
             $bundledQuarters = @($catalog.seasons.PSObject.Properties.Name)
+            $schedulesOnly = @($catalog.metadata_only | Where-Object { $_ })
+            foreach ($season in $schedulesOnly) {
+                if ($season -cnotin $bundledQuarters -or $season -lt '2027Q1') { throw "Invalid metadata-only season $season." }
+            }
             foreach ($q in $bundledQuarters) {
                 $table = Invoke-RestMethod "$origin/api/season?q=$q"
                 if ($table.source -ne 'builtin' -or $table.total -ne $catalog.seasons.$q -or $table.items.Count -ne $table.total) {
@@ -199,6 +240,20 @@ try {
                 }
                 if ($q -in '2019Q4', $seasons.current -and !$table.airings.PSObject.Properties.Count) {
                     throw "The portable snapshot does not expose original airings for $q."
+                }
+                if ($q -cin $schedulesOnly) {
+                    if (!$table.total -or !@($table.airings.PSObject.Properties.Name).Count) {
+                        throw "No offline schedule for metadata-only season $q."
+                    }
+                    foreach ($item in $table.items) {
+                        $id = [string]$item.id
+                        if ($id -notmatch '^[A-Za-z0-9_-]{1,80}$' -or
+                            $catalog.missing_covers.$id -cne 'metadata_only' -or
+                            (Test-Path -LiteralPath (Join-Path $dir "covers/$id.jpg"))) {
+                            throw "Unexpected cover or missing metadata_only marker in $q."
+                        }
+                    }
+                    continue
                 }
                 $sample = $table.items | Where-Object {
                     $_.id -match '^\d{1,10}$' -and (Test-Path -LiteralPath (Join-Path $dir "covers/$($_.id).jpg") -PathType Leaf)
@@ -209,7 +264,7 @@ try {
                     throw "A bundled cover could not be read offline for $q."
                 }
             }
-            Write-Output "Offline catalog: all $($bundledQuarters.Count) bundled seasons and one JPEG per season passed."
+            Write-Output "Offline catalog: all $($bundledQuarters.Count) bundled seasons passed. Checked one JPEG per illustrated season and all $($schedulesOnly.Count) metadata-only seasons."
         }
         $preview = Post-Json $origin '/api/migration' @{ migration = $export; preview = $true }
         if (!$preview.ok) { throw 'Migration preview failed.' }
@@ -302,8 +357,8 @@ try {
         if ($ghost -and $yayaModule) { $loadedGhost = $true; break }
         Start-Sleep -Milliseconds 250
     }
-    if (!$loadedGhost) { throw 'SSP did not load both the packaged TIARA window and its YAYA module.' }
-    Write-Output 'SSP: installed public ZIP, loaded TIARA/YAYA on the desktop.'
+    if (!$loadedGhost) { throw 'SSP did not load both the packaged UkaDesk window and its YAYA module.' }
+    Write-Output 'SSP: installed public ZIP, loaded UkaDesk/YAYA on the desktop.'
 } finally {
     if ($hostProcess -and !$hostProcess.HasExited) {
         $null = $hostProcess.CloseMainWindow()

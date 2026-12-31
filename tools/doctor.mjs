@@ -221,7 +221,7 @@ if (await exists('data/settings.json')) {
 
 // ---------- 4.6 称呼（她怎么叫用户） ----------
 // 称呼是用户数据，存在 library.json 的 user.nickname_for_pet；
-// 库里写了非法值时要显式指出来，因为运行时会静默回落到「会長」——
+// 库里写了非法值时要显式指出来，因为运行时会静默回落到「邻座」——
 // 用户改了半天空白/超长，却没生效，会以为程序坏了。
 if (await exists('data/library.json')) {
   try {

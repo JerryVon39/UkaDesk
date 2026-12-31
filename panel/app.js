@@ -101,6 +101,7 @@
       activeWriteUrl = url;
       if (url === '/api/undo' && !body.expected_revision && LAST_WRITE && ['/api/progress', '/api/watch/detail', '/api/watch/lifecycle', '/api/watch/schedule'].indexOf(LAST_WRITE.url) >= 0) {
         if (!LAST_WRITE.result || !LAST_WRITE.result.changed) return { ok: false, error: '刚才没有写入新改动，无需撤销' };
+        if (LAST_WRITE.result.undo_available === false) return {ok:false,error:'进度已保存，本次未能创建撤销快照'};
         body = Object.assign({}, body, { expected_revision: LAST_WRITE.result.revision });
       }
       return sendPost(url, body).then(function (j) {
@@ -423,12 +424,26 @@
     // 整体重绘会把焦点丢到 body：记住当前焦点控件的 id，画完还回去
     var focusId = document.activeElement && document.activeElement.id;
     var control = viewDetailSelector(document.activeElement);
+    // 保存桌宠外观也会刷新排片。同一部番可能出现在多个分组，用卡片中的 summary 定位。
+    var menu = v.querySelector('.schedule-more[open]');
+    var summaryId = menu?.querySelector('summary')?.id;
+    var activeMenuItem = menu?.contains(document.activeElement)
+      ? ['[data-schedule-episodes]', '[data-op="-1"]', 'a', '[data-op="remove"]']
+        .find(function (selector) { return document.activeElement.matches(selector); }) : null;
     if (['week', 'today', 'continue'].includes(TAB)) v.innerHTML = viewSchedule();
     else if (TAB === 'library') v.innerHTML = viewLibrary();
     else if (TAB === 'catchup') v.innerHTML = viewCatchup();
     else v.innerHTML = viewSeason();
     bind();
     paintPending();
+    var restored = summaryId && document.getElementById(summaryId)?.closest('.schedule-more');
+    if (restored) restored.open = true;
+    if (activeMenuItem) {
+      var item = restored && restored.querySelector(activeMenuItem);
+      if (item && !item.disabled) item.focus({ preventScroll: true });
+      else if (restored) restored.querySelector('summary').focus({ preventScroll: true });
+      return;
+    }
     if (focusId) {
       var again = document.getElementById(focusId);
       if (again && again.focus && again !== document.activeElement) {
@@ -1188,7 +1203,7 @@
       '<h3>放送日历</h3><small>北京时间</small></div>' + scheduleWeekIndex(buckets) +
       '<p id="weekScheduleStatus" class="schedule-side-note" role="status">' + esc(originalWarning) + '</p></section>' +
       '<section class="schedule-section"><div class="schedule-section-head"><h3>观看统计</h3></div>' + totals + '</section>' +
-      '<section class="schedule-section schedule-companion"><div class="schedule-section-head"><h3>伙伴说</h3>' +
+      '<section class="schedule-section schedule-companion"><div class="schedule-section-head"><h3 id="characterHeading">' + esc((STATE.persona?.name || '伙伴')+' 说') + '</h3>' +
       '<button type="button" id="sayBtn" class="schedule-link">再说一句</button></div>' +
       '<p id="sayText">' + esc(STATE.summary || '') + '</p>' + (STATE.quote ? '<small>' + esc(STATE.quote) + '</small>' : '') + '</section></aside>';
   }
@@ -1612,7 +1627,7 @@
     });
     v.querySelectorAll('.schedule-more').forEach(function (menu) {
       menu.addEventListener('toggle', function () {
-        if (menu.open) v.querySelectorAll('.schedule-more[open]').forEach(function (other) {
+        if (menu.isConnected && menu.open) v.querySelectorAll('.schedule-more[open]').forEach(function (other) {
           if (other !== menu) closeScheduleMenu(other);
         });
       });
@@ -1641,6 +1656,7 @@
         if (j.ok === false || j.error) return toast(j.error || '没读到台词');
         var sayText = $('#sayText');
         if (sayText) sayText.textContent = j.text;
+        if (j.character && $('#characterHeading')) $('#characterHeading').textContent=j.character+' 说';
       }).catch(function () { toast('没读到台词'); });
     });
 
@@ -1702,7 +1718,7 @@
       post('/api/progress', { id: id, delta: delta }).then(function (result) {
         if (!result.ok) return toast(result.error || '进度保存失败');
         if (!result.changed) return toast('进度没有变化');
-        if (result.became_finished) return showCompletion(id, result.revision, result.history_id);
+        if (result.became_finished) return showCompletion(id, result.revision, result.history_id,result);
         progressFeedback(result, progressLine(result.watched_count, result.ep_status, Math.max(1, num(w.start_episode))));
         return refresh();
       }).catch(function () { toast('面板服务未响应'); });
@@ -1739,7 +1755,7 @@
     post('/api/progress', { id: id, delta: d, client: 'panel' }).then(function (j) {
       OUTSTANDING[id] -= d;
       if (j.ok === false || j.error) { toast(j.error || '没记上'); return refresh(); }
-      if (j.became_finished) return showCompletion(id, j.revision, j.history_id);
+      if (j.became_finished) return showCompletion(id,j.revision,j.history_id,j);
       if (j.changed && !OUTSTANDING[id]) progressFeedback(j, progressLine(j.watched_count, j.ep_status, 1));
       var w = findWatch(id);
       if (TAB === 'catchup' || (w && (w.watch_mode === 'catchup' ||
@@ -1753,8 +1769,8 @@
     }).catch(function () { OUTSTANDING[id] -= d; toast('服务没响应，请刷新确认进度'); refresh(); });
   }
 
-  function showCompletion(id, revision, historyId) {
-    progressFeedback({ revision: revision, history_id: historyId }, '已看完，可在番库找到',
+  function showCompletion(id, revision, historyId, receipt) {
+    progressFeedback(receipt || { revision: revision, history_id: historyId }, '已看完，可在番库找到',
       { label: '归档', fn: function () {
         changeWatchState(id, 'archive').catch(function (e) { toast(e.message); });
       } });
@@ -1763,7 +1779,9 @@
 
   function progressFeedback(reply, message, extra) {
     var actions = extra ? [extra] : [];
-    actions.push({ label: '撤销', fn: function () { undo(reply.revision); } });
+    if(reply.undo_available===false) message+=' · 无法撤销本次操作';
+    else actions.push({ label: '撤销', fn: function () { undo(reply.revision); } });
+    if(reply.backup_saved===false)message+=' · 备份未写入';
     if (reply.history_id) actions.push({ label: '查看记录', fn: function () {
       openWatchHistory(new URLSearchParams({ record: reply.history_id }));
     } });
@@ -2527,7 +2545,8 @@
                 .catch(function () { return '已记一话，提醒状态未保存'; }).then(function (message) {
                 refresh();
                 if (!pane.isConnected) return;
-                feedback(message, '撤销进度', function (undoButton) {
+                if (reply.undo_available===false) feedback(message+'，本次无法撤销');
+                else feedback(message, '撤销进度', function (undoButton) {
                   runButton(undoButton, function () {
                     return request('/api/undo', { expected_revision: reply.revision }).then(function () {
                       refresh();
@@ -3610,9 +3629,10 @@
         if (form.isConnected) closeDlg();
         if (j.changed && j.detail.finished && !detail.finished) {
           if (j.added) switchTab('library');
-          return showCompletion(j.detail.id, j.revision);
+          return showCompletion(j.detail.id,j.revision,j.history_id,j);
         }
-        if (j.changed) toast(j.rebuild_error ? '已保存，桌宠数据暂未刷新' :
+        if(j.changed && j.undo_available===false) toast('已保存，本次无法撤销'+(j.backup_saved===false?' · 备份未写入':''));
+        else if (j.changed) toast(j.rebuild_error ? '已保存，桌宠数据暂未刷新' :
           (j.added ? (j.detail.state === 'planned' ? '已加入待看' :
             j.detail.watch_mode === 'catchup' ? '已加入补番' : '已加入在追') : '详情已保存'), { label: '撤销', fn: undo });
         if (j.added && candidate?.season) {
@@ -3805,7 +3825,7 @@
         expected_watch_revision: detail.revision }).then(function (reply) {
         if (!reply.ok) throw new Error(reply.error || '补记失败');
         if (form.isConnected) closeDlg();
-        if (reply.became_finished) return showCompletion(detail.id, reply.revision, reply.history_id);
+        if (reply.became_finished) return showCompletion(detail.id,reply.revision,reply.history_id,reply);
         progressFeedback(reply, '观看记录已补记');
         return refresh();
       }).catch(function (error) { if (form.isConnected) $('#backfillError').textContent = error.message || '补记失败'; })
@@ -4440,10 +4460,11 @@
 
   function openNickname() {
     if (!STATE) return;
-    openDlg('桌宠称呼', '<label class="row"><span>她叫你</span><input id="tkNick" maxlength="12" value="' +
+    var selectedCharacter=STATE.persona?.id||'tiara',selectedRevision=STATE.persona?.revision||null;
+    openDlg('桌宠称呼 · '+(STATE.persona?.name||'栞'), '<label class="row"><span>伙伴称呼你</span><input id="tkNick" maxlength="12" value="' +
       esc(STATE.nickname || '') + '" /></label>', '<button data-close>取消</button><button class="primary" id="nickSave">保存</button>');
     $('#nickSave').addEventListener('click', function () {
-      post('/api/nickname', { nickname: $('#tkNick').value.trim() }).then(function (result) {
+      post('/api/nickname', { character:selectedCharacter, role_revision:selectedRevision, nickname: $('#tkNick').value.trim() }).then(function (result) {
         if (!result.ok) return toast(result.error || '称呼保存失败');
         closeDlg();
         toast('称呼已保存');
@@ -4523,7 +4544,7 @@
         '<p>把番库、观看历史、偏好和陪伴记忆迁到另一份 UkaDesk。Bangumi 令牌和代理凭据需要在新安装里重新填写。</p>' +
         '<div id="startupPathNote" class="note" role="status">正在核对开机自启路径…</div>' +
         '<fieldset><legend>随备份导出</legend><label><input type="checkbox" id="backupNotes"> 桌面便条</label> ' +
-        '<label><input type="checkbox" id="backupAppearance"> 桌宠外观与聊天偏好</label> ' +
+        '<label><input type="checkbox" id="backupAppearance"> 桌宠外观、互动与朗读偏好</label> ' +
         '<label><input type="checkbox" id="backupFavorites"> 收藏台词</label> ' +
         '<label><input type="checkbox" id="backupBrowserPrefs"> 当前浏览器的网页偏好</label></fieldset>' +
         '<button type="button" id="migrationExport">导出迁移文件</button>' +
@@ -4531,11 +4552,12 @@
         '<label class="row"><span>旧版安装目录或 data 文件夹</span><input id="migrationFolder" type="file" webkitdirectory /></label>' +
         '<fieldset id="restoreDesktop" hidden><legend>此次恢复的可选资料</legend>' +
         '<label id="restoreNotesLabel"><input type="checkbox" id="restoreNotes"> 桌面便条</label> ' +
-        '<label id="restoreAppearanceLabel"><input type="checkbox" id="restoreAppearance"> 桌宠外观与聊天偏好</label> ' +
+        '<label id="restoreAppearanceLabel"><input type="checkbox" id="restoreAppearance"> 桌宠外观与互动偏好</label> ' +
+        '<label id="restoreSpeechLabel" hidden><input type="checkbox" id="restoreSpeech"> 同时恢复朗读设置（可能自动出声）</label> ' +
         '<label id="restoreFavoritesLabel"><input type="checkbox" id="restoreFavorites"> 收藏台词</label> ' +
         '<label id="restoreBrowserLabel"><input type="checkbox" id="restoreBrowser"> 当前浏览器的网页偏好</label></fieldset>' +
         '<p>网页导入会替换番库、观看历史和本机设置，可选恢复备份中的网页偏好。要保留已延后的提醒，请在关闭桌宠和本地服务后复制完整的 data 文件夹。</p>' +
-        '<p class="note">选择文件后先预览，再确认恢复。确认时会备份当前数据。自定义立绘需要复制套装文件夹。</p>' +
+        '<p class="note">选择文件后先预览，再确认恢复。确认时会备份当前数据。角色包与美术素材不会写入迁移文件，请在本机单独保管。</p>' +
         '<div id="migrationStatus" role="status"></div>',
         '<button data-close>关闭</button><button type="button" class="primary" id="migrationApply" disabled>确认替换</button>');
       var message = $('#migrationStatus'), file = $('#migrationFile'), folder = $('#migrationFolder');
@@ -4554,6 +4576,9 @@
       var restoreDesktop = $('#restoreDesktop'), notes = $('#restoreNotes'), appearance = $('#restoreAppearance');
       var favorites = $('#restoreFavorites'), browser = $('#restoreBrowser'), currentBrowser = {};
       var sourceData = null, sourceLabel = '';
+      var speech = $('#restoreSpeech'), speechLabel = $('#restoreSpeechLabel');
+      var voiceFields = ['speech_rate','speech_muted','auto_local_voice'];
+      var restoreSpeech = false;
       function retryPreview(error) {
         message.textContent = (error.message || '无法预览备份') + '。';
         var retry = document.createElement('button');
@@ -4565,8 +4590,12 @@
       function counts(info) {
         var base = '在追 ' + info.watching + ' 部、待看 ' + (info.planned || 0) + ' 部、暂停 ' + info.paused +
           ' 部、归档 ' + info.archived + ' 部、' + (info.removed ? '已移除 ' + info.removed + ' 部、' : '') + '观看记录 ' + info.history + ' 条';
+        if (info.profiles) base += '。' + info.profiles.map(function(p){
+          return p.name+' · 好感 '+p.affinity+' · 剧情 '+p.stories+(p.favorites==null?'':' · 收藏 '+p.favorites);
+        }).join('。');
         var memory = info.companion;
         if (!memory) return base;
+        if(info.profiles) base+='。初始伙伴';
         var details = [];
         if (memory.first_seen) details.push('首次见面 ' + memory.first_seen);
         if (memory.affinity != null) details.push('好感 ' + memory.affinity);
@@ -4596,28 +4625,52 @@
           readJson(entries['package.json']).catch(function () { return {}; })]).then(function (values) {
           var state = values[3] || {}, pending = values[4] || {};
           var unclaimed = pending.id && pending.id !== state.companion_import ? pending : {};
+          // A missing favorites field means 'keep'. An explicit [] means 'clear'.
+          // Preserve the old page only for fields the import does not supply.
+          var profiles=Object.assign(Object.create(null),state.companion_profiles);
+          Object.entries(unclaimed.companion_profiles||{}).forEach(function(pair){
+            var id=pair[0],next=pair[1],before=profiles[id];
+            if(next && next.favorite_lines==null && Array.isArray(before?.favorite_lines)){
+              next=Object.assign({},next,{favorite_lines:before.favorite_lines});
+            }
+            profiles[id]=next;
+          });
           var memory = unclaimed.companion ||
             { first_seen: (state.vars || {}).first_seen, affinity: (state.vars || {}).affinity,
               stories: state.stories, affinity_daily: state.affinity_daily, first_duty: state.first_duty, new_year_letter: state.new_year_letter };
-          var storyProgress = {};
-          ['first-page', 'after-credits', 'next-season', 'two-cups', 'after-duty', 'president-note'].forEach(function (key) {
-            if (memory && memory.stories && [0, 1, 2].indexOf(memory.stories[key]) >= 0) storyProgress[key] = memory.stories[key];
-          });
+          // All story IDs (including tiara-*) are validated by parseMigration in
+          // the local service. The folder path must not discard custom stories.
+          var storyProgress=memory.stories;
+          var counters={},rawCounters=memory.counters??state.vars??{};
+          for(const key of ['nade_today','nade_total','poke_today','poke_total','hug_total','chat_count','ritual_total','nosebleed_total','v_date'])
+            if(Object.hasOwn(rawCounters,key))counters[key]=rawCounters[key];
           var desktop = {};
           if (Array.isArray(state.desktop_notes)) desktop.notes = state.desktop_notes;
           if (Array.isArray(state.favorite_lines)) desktop.favorites = state.favorite_lines;
           var committed = values[1].desktop_appearance;
           if (entries['state.json'] || values[1].pet_scale != null || committed) desktop.appearance = {
+            portrait_a: committed?.portrait_a ?? state.portrait_a, portrait_c: committed?.portrait_c ?? state.portrait_c,
             shell: committed?.shell ?? state.desktop_shell, theme: committed?.theme ?? state.bubble_theme,
             size: committed?.size ?? state.bubble_size, scale: Number(values[1].pet_scale ?? state.pet_scale ?? 1),
             bubble_time: committed?.bubble_time ?? state.bubble_time, reduce_motion: committed?.reduce_motion ?? state.reduce_motion,
+            auto_poses: state.auto_poses, rest_poses: state.rest_poses,
+            playback_fps: state.playback_fps, pointer_follow: state.pointer_follow, live_mouth: state.live_mouth,
+            speech_rate: state.speech_rate, speech_muted: state.speech_muted, auto_local_voice: state.auto_local_voice,
             idle_chatter: state.idle_chatter, hourly_chatter: state.hourly_chatter
           };
-          Object.assign(desktop, unclaimed.desktop);
+          if (unclaimed.desktop?.appearance) {
+            const incoming = unclaimed.desktop.appearance;
+            const pending = Object.assign({},incoming);
+            for (const key of ['playback_fps','pointer_follow','live_mouth',...voiceFields]) {
+              if (pending[key] === undefined && state[key] !== undefined) pending[key] = state[key];
+            }
+            Object.assign(desktop,unclaimed.desktop,{appearance:pending});
+          } else Object.assign(desktop, unclaimed.desktop);
           return { format: 'tiara-migration', schema: 1, source_version: values[5]?.version,
             library: values[0], settings: values[1], history: Object.fromEntries(values[2]), desktop: desktop,
-            companion: memory ? { first_seen: memory.first_seen, affinity: memory.affinity,
+            companion_profiles: profiles, companion: memory ? { counters:counters,first_seen: memory.first_seen, affinity: memory.affinity,
               stories: memory.stories ? storyProgress : undefined, affinity_daily: memory.affinity_daily,
+              last_lamp: memory.last_lamp ?? state.last_lamp,
               first_duty: memory.first_duty, new_year_letter: memory.new_year_letter } : undefined };
         });
       }
@@ -4627,16 +4680,29 @@
         message.textContent = '正在检查备份…';
         var selection = {};
         if (notes.checked) selection.notes = data.desktop.notes;
-        if (appearance.checked) selection.appearance = data.desktop.appearance;
-        if (favorites.checked) selection.favorites = data.desktop.favorites;
+        speechLabel.hidden = !appearance.checked || !voiceFields.some(function (key) { return data.desktop?.appearance?.[key] !== undefined; });
+        if (speechLabel.hidden) speech.checked = false;
+        restoreSpeech = !speechLabel.hidden && speech.checked;
+        if (appearance.checked) {
+          selection.appearance = Object.assign({},data.desktop.appearance);
+          if (!restoreSpeech) voiceFields.forEach(function (key) { delete selection.appearance[key]; });
+        }
+        if (favorites.checked && Array.isArray(data.desktop?.favorites)) selection.favorites = data.desktop.favorites;
         var candidate = Object.assign({}, data, { desktop: selection });
+        if(candidate.companion_profiles) {
+          candidate.companion_profiles=JSON.parse(JSON.stringify(candidate.companion_profiles));
+          Object.values(candidate.companion_profiles).forEach(function(p){
+            if (!favorites.checked) delete p.favorite_lines;
+            delete p.recent_lines;
+          });
+        }
         delete candidate.browser;
         currentBrowser = browser.checked ? browserPreferences(data.browser) : {};
         current = candidate;
         flushAllBumps();
         POST_CHAIN.then(function () {
           if (ticket !== request || !message.isConnected) return null;
-          return sendPost('/api/migration', { migration: candidate, preview: true });
+          return sendPost('/api/migration', { migration: candidate, preview: true, restore_speech: restoreSpeech });
         }).then(function (reply) {
           if (!reply || ticket !== request || !message.isConnected) return;
           if (!reply.ok) throw new Error(reply.error || '无法预览');
@@ -4657,9 +4723,30 @@
               changes.examples.map(function (item) { return '<li>' + labels[item.change] + ' · ' + esc(item.title) + ' · ' +
                 esc(describe(item.before)) + ' → ' + esc(describe(item.after)) + '</li>'; }).join('') + '</ul></details>';
           }
+          var previous=new Map((reply.current.profiles||[]).map(function(item){return [item.id,item];}));
+          var incoming=new Map((reply.incoming.profiles||[]).map(function(item){return [item.id,item];}));
+          var pageRows=[];
+          new Set([...previous.keys(),...incoming.keys()]).forEach(function(id){
+            var old=previous.get(id),next=incoming.get(id);
+            var title=(next||old).name;
+            var change=!next?'保留现有手账':old?'更新已有手账':'接收新手账';
+            var stars=!next || next.favorites==null?'保留收藏':next.favorites===0?'清空收藏':'收藏替换为 '+next.favorites+' 条';
+            pageRows.push('<li>'+esc(title)+' <code>'+esc(id)+'</code> · '+change+' · '+stars+'</li>');
+          });
+          if(pageRows.length)diff+='<details open><summary>逐角色确认陪伴记录</summary><ul>'+pageRows.join('')+'</ul></details>';
           function look(item) {
-            return esc(item.shell) + ' · ' + ['暖白', '樱粉', '晴蓝'][item.theme] + ' · 字号' + ['小', '标准', '大'][item.size] +
-              ' · 桌宠 ' + Math.round(item.scale * 100) + '%';
+            return esc(item.shell) + ' · ' + ['暖白', '樱粉', '晴蓝', '跟随角色'][item.theme] + ' · 字号' + ['小', '标准', '大'][item.size] +
+              ' · 桌宠 ' + Math.round(item.scale * 100) + '%' +
+              (item.playback_fps == null ? '' : ' · '+item.playback_fps+' FPS') +
+              (item.pointer_follow == null ? '' : ' · 跟随'+['关闭','轻微','明显'][item.pointer_follow]) +
+              (item.live_mouth == null ? '' : ' · 口型'+(item.live_mouth?'开':'关'));
+          }
+          function narration(item) {
+            var fields = [];
+            if (typeof item.auto_local_voice === 'boolean') fields.push('自动朗读'+(item.auto_local_voice?'开':'关'));
+            if (typeof item.speech_muted === 'boolean') fields.push(item.speech_muted?'静音':'未静音');
+            if (Number.isInteger(item.speech_rate)) fields.push('语速'+(item.speech_rate<0?'较慢':item.speech_rate>0?'较快':'标准'));
+            return fields.length ? fields.join(' · ') : '使用本机偏好';
           }
           function noteCount(info) {
             return info.total + ' 条（已完成 ' + info.done + ' 条' + (info.scheduled ? '，设有到期时间 ' + info.scheduled + ' 条' : '') + '）';
@@ -4674,9 +4761,10 @@
             diff +
             '<ul><li>桌面便条 ' + (b ? noteCount(b.current) + ' → ' + noteCount(b.incoming) + '，替换当前便条' : '保留当前便条') + '</li>' +
             '<li>桌宠外观 ' + (a ? look(a.current) + ' → ' + look(a.incoming) : '保留当前外观') + '</li>' +
-            '<li>收藏台词 ' + (f ? f.current + ' 条 → ' + f.incoming + ' 条，替换当前收藏' : '保留当前收藏') + '</li>' +
+            '<li>朗读设置 ' + (a && restoreSpeech ? narration(a.current) + ' → ' + narration(a.incoming) : '保留本机设置') + '</li>' +
+            '<li>原始手账的收藏台词 ' + (f ? f.current + ' 条 → ' + f.incoming + ' 条，替换当前收藏' : '保留当前收藏') + '</li>' +
             '<li>当前浏览器的网页偏好 ' + (browser.checked ? '套用备份中 ' + Object.keys(currentBrowser).length + ' 类偏好' : '保留当前偏好') + '</li></ul>' +
-            (a && a.missing_shell ? '<p class="watch-error">当前目录缺少立绘「' + esc(a.incoming.shell) + '」。确认恢复时使用默认套装，其他外观照常恢复。复制套装后可重新预览。</p>' : '');
+            (a && a.missing_shell ? '<p class="watch-error">当前目录缺少角色包或立绘「' + esc(a.incoming.shell) + '」。确认恢复时使用默认套装，其他外观照常恢复。放入对应角色包并重新扫描后可重新预览。</p>' : '');
           apply.disabled = false;
         }).catch(function (error) {
           if (ticket === request && message.isConnected) retryPreview(error);
@@ -4691,12 +4779,14 @@
           if (ticket !== request || !message.isConnected) return;
           sourceData = data;
           notes.checked = Array.isArray(data.desktop?.notes);
+          speech.checked = false;
           appearance.checked = Boolean(data.desktop?.appearance);
           $('#restoreNotesLabel').hidden = !notes.checked;
           $('#restoreAppearanceLabel').hidden = !appearance.checked;
           favorites.checked = false;
           browser.checked = false;
-          $('#restoreFavoritesLabel').hidden = !Array.isArray(data.desktop?.favorites);
+          $('#restoreFavoritesLabel').hidden = !Array.isArray(data.desktop?.favorites) &&
+            !Object.values(data.companion_profiles||{}).some(function(p){return Array.isArray(p?.favorite_lines);});
           $('#restoreBrowserLabel').hidden = Object.keys(browserPreferences(data.browser)).length === 0;
           restoreDesktop.hidden = !notes.checked && !appearance.checked && $('#restoreFavoritesLabel').hidden && $('#restoreBrowserLabel').hidden;
           previewData(data);
@@ -4704,7 +4794,7 @@
           if (ticket === request && message.isConnected) message.textContent = error.message || '文件读取失败';
         });
       }
-      notes.onchange = appearance.onchange = favorites.onchange = browser.onchange = function () { if (sourceData) previewData(sourceData); };
+      notes.onchange = appearance.onchange = speech.onchange = favorites.onchange = browser.onchange = function () { if (sourceData) previewData(sourceData); };
       file.onchange = function () {
         if (!file.files.length) return;
         folder.value = '';
@@ -4775,9 +4865,9 @@
       }
       apply.onclick = function () {
         if (!preview || !current) return;
-        apply.disabled = file.disabled = folder.disabled = notes.disabled = appearance.disabled = favorites.disabled = browser.disabled = true;
+        apply.disabled = file.disabled = folder.disabled = notes.disabled = appearance.disabled = speech.disabled = favorites.disabled = browser.disabled = true;
         message.textContent = '正在导入…';
-        post('/api/migration', { migration: current, source: preview.source, target: preview.target }).then(function (reply) {
+        post('/api/migration', { migration: current, source: preview.source, target: preview.target, restore_speech: restoreSpeech }).then(function (reply) {
           if (!reply.ok) throw new Error(reply.error || '导入失败');
           file.value = folder.value = ''; sourceData = null; restoreDesktop.hidden = true;
           if (message.isConnected) {
@@ -4793,7 +4883,7 @@
           if (message.isConnected) retryPreview(error);
         })
           .finally(function () {
-            file.disabled = folder.disabled = notes.disabled = appearance.disabled = favorites.disabled = browser.disabled = false;
+            file.disabled = folder.disabled = notes.disabled = appearance.disabled = speech.disabled = favorites.disabled = browser.disabled = false;
           });
       };
     }
@@ -4929,7 +5019,7 @@
 
     function openPrivateSsp() {
       openDlg('导出私人 SSP 排片',
-        '<p>私人 ZIP 含本机排片、称呼和观看资料，请留给自己使用。可以在 SSP 中覆盖安装并重载 TIARA。</p>' +
+        '<p>私人 ZIP 含本机排片、称呼和观看资料，请留给自己使用。只供 SSP 人格使用，不含桌宠的动态播放器。</p>' +
         '<p id="sspExportStatus" role="status">正在读取快照覆盖日期…</p>',
         '<button data-close>关闭</button><button class="primary" id="sspExport" disabled>下载私人 ZIP</button>');
       var status = $('#sspExportStatus'), button = $('#sspExport'), plan = null;

@@ -6,7 +6,8 @@
  *   node tools/pack_portable.mjs --no-pet     # 不塞 pet/Pet.exe（只想要网页版）
  *
  * 里面有什么：
- *   pet/Pet.exe             桌宠本体（已编译）
+ *   pet/Pet.exe             桌宠本体、WebView2 SDK 文件和许可
+ *   player/ + characters/   栞的离线渲染和默认角色包
  *   runtime/node.exe        用 tools/fetch_runtime.mjs 准备的必带运行时
  *   server.mjs + lib/ + panel/ + tools/ + ghost/ + shell/ + data/ + test/
  *   启动UkaDesk.bat / 打开番组表.bat / 停止UkaDesk.bat
@@ -22,6 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { buildZip, readZip } from '../lib/zip.mjs';
 import { execFileSync } from 'node:child_process';
 import { withReleaseStage } from './release-stage.mjs';
+import { checkedWebViewFile, webviewFiles } from './webview2.mjs';
+import { playerFiles } from '../lib/player-files.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -54,9 +57,7 @@ const DIRS = [
 /** 根目录下的散文件 */
 const FILES = [
   'server.mjs', 'package.json', 'README.md', '启动UkaDesk.bat', '打开番组表.bat', '停止UkaDesk.bat', '启动TIARA.bat', '停止TIARA.bat',
-  'ghost/master/descript.txt', 'docs/DEVELOPMENT.md', 'docs/CHANGELOG.md', 'docs/PERSONA-TRIAL.md',
-  'docs/VALIDATION-v0.78.3.md',
-  'docs/images/panel.png', 'docs/images/pet-menu.png',
+  'ghost/master/descript.txt', 'docs/images/shiori-half.png', 'docs/images/shiori-full.png', 'docs/DEVELOPMENT.md', 'docs/CHANGELOG.md', 'docs/PERSONA-TRIAL.md',
 ];
 /** 永不打包 */
 const SKIP_EXT = new Set(['.log', '.bak', '.tmp', '.zip', '.exe']);
@@ -67,10 +68,12 @@ const GENERATED = new Set(['ghost/master/today.txt', 'ghost/master/today.json',
 function walk(abs, rel, out) {
   let st;
   try {
-    st = fs.statSync(abs);
-  } catch {
-    return;
+    st = fs.lstatSync(abs);
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
   }
+  if (st.isSymbolicLink()) throw new Error('发行目录中存在符号链接：' + rel);
   if (st.isDirectory()) {
     if (SKIP_NAME.has(path.basename(abs))) return;
     for (const name of fs.readdirSync(abs)) walk(path.join(abs, name), path.join(rel, name), out);
@@ -79,13 +82,48 @@ function walk(abs, rel, out) {
   const ext = path.extname(abs).toLowerCase();
   const name = rel.replace(/\\/g, '/');
   // 覆盖安装留下的旧里々字典可能包含个人台词和番组数据。
+  if (name.startsWith('tools/comfy_')) return;
   if (GENERATED.has(name) || name === 'ghost/master/words.txt') return;
   if (SKIP_EXT.has(ext)) return;
   if (/_portable|library\.json\.bak/.test(path.basename(abs))) return;
+  if (!st.isFile()) return;
+  // Reject personal art, packages and auxiliary outputs, including files
+  // accidentally left in an otherwise legitimate source directory.
+  if (name.startsWith('assets/') && !/^assets\/season-catalog\/(?:index\.json|SOURCES\.md|\d{4}Q[1-4]\.json|covers\/\d+\.jpg)$/.test(name)) return;
+  if (name.startsWith('panel/') && !/^panel\/(?:UkaDesk\.ico|icon-(?:64|180)\.png|(?:index|board)\.html|(?:app|board)\.js|style\.css)$/.test(name)) return;
+  if (name.startsWith('lib/') && !/^lib\/(?:[a-z0-9_-]+\.mjs|shiori-default\.json)$/.test(name)) return;
+  if (name.startsWith('tools/') && !/^tools\/(?:[A-Za-z0-9_-]+\.(?:mjs|js|ps1|py|cs)|release\/talks\.json|fixtures\/(?:calendar|collections)\.json)$/.test(name)) return;
+  if (name.startsWith('test/') && !/^test\/[A-Za-z0-9_-]+\.test\.mjs$/.test(name)) return;
   out.push({ name, data: fs.readFileSync(abs) });
 }
 
 const files = [];
+function includeRequired(name) {
+  const parts = name.split('/');
+  let file = ROOT;
+  for (const part of parts) {
+    file = path.join(file, part);
+    if (fs.lstatSync(file).isSymbolicLink()) throw new Error('禁止将符号链接打包：' + name);
+  }
+  if (!fs.lstatSync(file).isFile()) throw new Error('缺少公开版文件：' + name);
+  files.push({ name, data: fs.readFileSync(file) });
+}
+const factory = [
+  'characters/bindings.json', 'characters/README.md',
+  ...['art', 'bubble', 'character', 'dialogue', 'motions', 'persona', 'stories'].map(n => 'characters/tiara/' + n + '.json'),
+];
+for (const frame of ['half', 'full']) {
+  const prefix = 'characters/tiara/art/' + frame + '/';
+  factory.push(prefix + 'faces.json', prefix + 'surfaces.json');
+  for (let i = 0; i < 7; i++) factory.push(prefix + 'surface' + i + '.png');
+}
+if (!NO_PET) {
+  for (const name of factory) includeRequired(name);
+  for (const name of playerFiles(ROOT)) includeRequired(name);
+  for (const name of webviewFiles) {
+    files.push({ name: 'pet/' + name, data: checkedWebViewFile(path.join(ROOT, 'pet'), name) });
+  }
+}
 // 发行数据只由此白名单生成；不读取本机的库、账号、历史、备份、撤销栈。
 withReleaseStage(ROOT, stage => {
   for (const name of ['data/library.json', 'data/settings.json', 'data/talks.json', 'data/today.json', ...GENERATED]) {
@@ -96,12 +134,13 @@ for (const d of DIRS) walk(path.join(ROOT, d), d, files);
 for (const d of ['shell/master', 'shell/tiara2']) {
   const dir = path.join(ROOT, d);
   if (!fs.existsSync(dir)) continue;
-  for (const name of fs.readdirSync(dir).filter(name => /^(?:surface\d+\.png|talk\.png|descript\.txt|surfaces\.json|faces\.json|CREDITS\.txt)$/.test(name)))
+  if (fs.lstatSync(dir).isSymbolicLink()) throw new Error('立绘目录不能是符号链接');
+  for (const name of fs.readdirSync(dir).filter(name => /^(?:surface[0-6]\.png|talk\.png|descript\.txt|surfaces\.json|faces\.json|CREDITS\.txt)$/.test(name)))
     walk(path.join(dir, name), path.join(d, name), files);
 }
 for (const f of FILES) {
   const abs = path.join(ROOT, f);
-  if (fs.existsSync(abs)) files.push({ name: f.replace(/\\/g, '/'), data: fs.readFileSync(abs) });
+  if (fs.existsSync(abs)) includeRequired(f);
 }
 
 // 桌宠：exe 是产物，dist 里必须带上（不然「便携版」还得自己编译）
@@ -122,6 +161,7 @@ const guide = `UkaDesk 便携版 v${pkg.version}
   4) 退出桌宠会结束由桌宠启动的服务。「停止UkaDesk.bat」可退出本目录的桌宠和服务。
 
 二、需要装什么
+  Windows x64 版。动态立绘需要 Microsoft Edge WebView2 Runtime。若未安装，请从微软获取该运行时。
   不需要安装 Node.js。包内带 runtime/node.exe（${runtimeVersion}），请和桌宠一起保留。
 
 三、数据在哪
@@ -131,6 +171,7 @@ const guide = `UkaDesk 便携版 v${pkg.version}
   cache/server.log        服务日志（也可在网页「设置 → 启动诊断」查看）
 
 四、桌宠
+  首次启动默认为栞。在「换装与显示」中可选动态全身、动态半身或静态形象。
   右键桌宠可查看排片、打开网页面板、记一话或撤销。尺寸、省电和开机自启都在「桌宠设置」。
   摸头 = 点头顶，拖动 = 按住身体任意处。
   详细上手步骤见 README.md；开发与构建说明见 docs/DEVELOPMENT.md。
@@ -142,6 +183,7 @@ const guide = `UkaDesk 便携版 v${pkg.version}
 `;
 
 files.push({ name: '安装说明-便携版.txt', data: Buffer.from(guide, 'utf8') });
+if (new Set(files.map(f => f.name.toLowerCase())).size !== files.length) throw new Error('文件名重复');
 files.sort((a, b) => a.name.localeCompare(b.name));
 
 const zip = buildZip(files);

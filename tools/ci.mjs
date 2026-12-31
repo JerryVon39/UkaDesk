@@ -59,7 +59,7 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-const files = ['server.mjs', ...walk(path.join(ROOT, 'lib')), ...walk(path.join(ROOT, 'tools')), ...walk(path.join(ROOT, 'test')), ...walk(path.join(ROOT, 'panel'))];
+const files = ['server.mjs', ...walk(path.join(ROOT, 'lib')), ...walk(path.join(ROOT, 'tools')), ...walk(path.join(ROOT, 'test')), ...walk(path.join(ROOT, 'panel')), ...walk(path.join(ROOT, 'player'))];
 const badSyntax = [];
 for (const f of files) {
   const r = run(['--check', f], { allowFail: true });

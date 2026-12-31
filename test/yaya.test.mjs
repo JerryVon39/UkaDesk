@@ -68,7 +68,7 @@ test('checkDic 保留台词中的网址和花括号', () => {
   assert.deepEqual(checkDic(text).problems, []);
 });
 
-test('Ghost 案件簿引用可用事件，并使用最新称呼、排期和补番起点', () => {
+test('Ghost 场记本引用可用事件，并使用最新称呼、排期和补番起点', () => {
   const lib = {
     user: { nickname_for_pet: '测试会长' },
     watching: [
@@ -91,7 +91,7 @@ test('Ghost 案件簿引用可用事件，并使用最新称呼、排期和补�
   for (const [, event] of menu.matchAll(/\\q\[[^,]+,(On\w+)\]/g)) {
     assert.ok(events[event]?.length, event);
     for (const option of events[event]) {
-      assert.match(ghostScript(option, faces), /\\q\[返回案件簿,OnMouseDoubleClick\]/, event);
+      assert.match(ghostScript(option, faces), /\\q\[返回场记本,OnMouseDoubleClick\]/, event);
     }
   }
   assert.match(menu, /\\q\[摸摸头,OnTiaraNade\]/);

@@ -42,7 +42,7 @@ import { isLocalOrigin, checkWriteOrigin, checkBodySize, parseJsonBody } from '.
 import { buildIcs, timeToMinutes } from './lib/ics.mjs';
 import { personaInfo, normalizeNickname, addressOf } from './lib/persona.mjs';
 import { readJsonFile, writeFileAtomic, writeJsonAtomic } from './lib/atomic.mjs';
-import { BACKUP_KEEP, automaticUndoBase, readLibrary, writeLibrary, listBackups, readBackup, peekUndo, undoDepth } from './lib/library.mjs';
+import { BACKUP_KEEP, matchesUndoStep, preserveBeforeRestore, automaticUndoBase, readLibrary, writeLibrary, listBackups, readBackup, peekUndo, undoDepth } from './lib/library.mjs';
 import { parseClock } from './lib/time.mjs';
 import { APP_ID, VERSION } from './lib/version.mjs';
 import { withLibraryLock } from './lib/library-lock.mjs';
@@ -93,6 +93,7 @@ for (let i = 0; i < argv.length; i++) {
   // 桌宠右键「打开网页番组表」就会去找一个已经关掉的端口。
   if (argv[i] === '--no-portfile') NO_PORTFILE = true;
 }
+import {installedPacks} from './lib/character-packs.mjs';
 const INSTANCE = panelId(ROOT);
 const CONTROL_TOKEN = randomBytes(32).toString('hex');
 
@@ -403,6 +404,63 @@ function json(res, obj, code = 200, req = null) {
 }
 
 // ---------------- /api/state ----------------
+function desktopCharacter(shell) {
+  return installedPacks(ROOT).byShell.get(shell)?.pack.id || 'tiara';
+}
+async function selectedCharacter(settings) {
+  // Only the desktop actually applying a view can switch a running session.
+  // The installed catalog may change independently during removal / recovery.
+  const marker=await readJSON('cache/active-character.json').catch(()=>null);
+  if(marker && Number.isSafeInteger(marker.pid) && marker.pid>0 &&
+      typeof marker.revision==='string' && /^[a-f0-9]{32}$/.test(marker.revision) &&
+      typeof marker.shell==='string' && desktopCharacter(marker.shell)===marker.id){
+    try{
+      process.kill(marker.pid,0);
+      return {id:marker.id,revision:marker.revision};
+    }catch{}
+  }
+  const state=await readJSON('data/state.json').catch(()=>null);
+  let shell=settings?.desktop_appearance?.shell || state?.desktop_shell;
+  if(state?.parked_shell && shell===state.parked_shell)shell=state.desktop_shell;
+  return {id:desktopCharacter(shell),revision:null};
+}
+async function currentCharacter(settings) {
+  return (await selectedCharacter(settings)).id;
+}
+// Loaded only from the installation, never from personal data or a remote host.
+const originalBackup = await (async()=>{
+  try {
+    const book=JSON.parse(await fs.readFile(path.join(ROOT,'lib','shiori-default.json'),'utf8'));
+    if(book.id==='tiara' && book.usePackVoice && book.pools?.chat?.length)return {id:book.id,name:'栞',book};
+  }catch{}
+  // Empty test roots and portable installs without this shell retain legacy behavior.
+  try{await fs.access(path.join(ROOT,'characters','tiara','character.json'));}catch{return null;}
+  const line={text:'我在。等你把这一页翻回来。',face:'normal',delivery:'calm'};
+  return {id:'tiara',name:'栞',book:{usePackVoice:true,address:'邻座',emptySchedule:'今天空场。',pools:{chat:[line],random:[line]}}};
+})();
+function voicePack(id){
+  return installedPacks(ROOT).byId.get(id)??(id==='tiara'?originalBackup:null);
+}
+function characterInfo(lib,id) {
+  const pack=voicePack(id);
+  const fallback=personaInfo(lib);
+  const name=pack?.name??'栞';
+  const original=pack?.book?.address??fallback.default;
+  const packVoice=!!pack?.book?.usePackVoice;
+  const key=id==='tiara'&&!packVoice?'nickname_for_pet':'nickname_for_'+id;
+  let value=normalizeNickname(lib.user?.[key]);
+  if(id==='tiara' && packVoice && !value.ok) {
+    const prior=normalizeNickname(lib.user?.nickname_for_pet);
+    if(prior.ok && !['会長','会长'].includes(prior.value))value=prior;
+  }
+  return {id,name,default:original,address:value.ok?value.value:original,reserved:!packVoice&&id==='tiara'?fallback.reserved:{},max_len:12,packVoice};
+}
+function stationSummary(t,lib,identity) {
+  const original=summarize(t,{...lib,user:{...lib.user,nickname_for_pet:identity.address,nickname_for_tiara:identity.address}});
+  if(!identity.packVoice||t.today.length||t.behindAll?.length)return original;
+  return voicePack(identity.id)?.book.emptySchedule || '今天没有排片。';
+}
+
 async function apiState(req, res) {
   let library;
   try {
@@ -429,6 +487,9 @@ async function apiState(req, res) {
   const expectedByEntry = expectedEpisodes(active, lib, now, todayIds);
   const scheduleCards = await localScheduleCards(library, settings, now);
 
+  const actual=await selectedCharacter(settings);
+  const identity=characterInfo(lib,actual.id);
+  if(actual.revision)identity.revision=actual.revision;
   const faces = {};
   for (const [k, f] of Object.entries(FACES)) {
     faces[k] = (await exists(path.join('shell', 'master', f))) ? `/sprite/${f}` : null;
@@ -473,12 +534,12 @@ async function apiState(req, res) {
       catchup: t.catchup,
       reminders: reminders(t.today, now, 60).filter(row => !quietAt(settings, new Date(Date.parse(t.date + 'T00:00:00+08:00') + toMin(row.time_cst) * 60000))),
       timeline: { aired: tl.aired, upcoming: tl.upcoming, next: tl.next, last: tl.last },
-      summary: summarize(t, lib),
-      quote: lib.trivia?.quote_of_today ?? '',
+      summary: stationSummary(t,lib,identity),
+      quote: identity.id==='tiara' && !identity.packVoice ? (lib.trivia?.quote_of_today ?? '') : '',
       user: lib.user ?? {},
       // 她怎么称呼你（可改：面板「账号」里改，存 library.json 的 user.nickname_for_pet）
-      nickname: addressOf(lib),
-      persona: personaInfo(lib),
+      nickname: identity.address,
+      persona: identity,
       // 在追列表带上「本周该看到第几话」，面板要靠它区分「剩 N 话」和「落后 N 话」
       watching: active.map(w => ({
         ...w,
@@ -610,9 +671,15 @@ function withWriteLock(fn) {
   if (stopping) return Promise.reject(new Error('本地服务正在停止，请在重新打开后重试。'));
   const run = writeChain.then(async () => {
     if (recoveryIssue) throw Object.assign(new Error(recoveryIssue.message), { code: 'ERECOVERYREADONLY' });
-    try { return await withLibraryLock(ROOT, fn); }
+    try { return await withLibraryLock(ROOT, async () => {
+      try { return await fn(); }
+      catch (error) {
+        if (['EPROGRESSRECOVERY','EMIGRATIONRECOVERY'].includes(error.code)) enterRecovery(error);
+        throw error;
+      }
+    }); }
     catch (error) {
-      if (error.code === 'EPROGRESSRECOVERY') enterRecovery(error);
+      if (!recoveryIssue && ['EPROGRESSRECOVERY','EMIGRATIONRECOVERY'].includes(error.code)) enterRecovery(error);
       throw error;
     }
   });
@@ -681,9 +748,9 @@ async function appendHistory(rec) {
  * 也拦住了「某个路由绕过护栏直写 library.json」这类事）。这里只注入 root 与日志。
  */
 const saveLibrary = (lib, opts = {}) => writeLibrary(ROOT, lib, { log: logLine, ...opts });
-async function saveProgress(lib, record, source) {
+async function saveProgress(lib, record, source, receipt) {
   const saved = await commitProgress(ROOT, lib, record,
-    () => saveLibrary(lib, { source, historyId: record.history_id }), logLine);
+    () => saveLibrary(lib, { source, historyId: record.history_id, receipt }), logLine);
   // 轮转不是事务的一部分：只能在事务完成、恢复文件已清理后移动历史。
   if (!await progressJournal(ROOT).catch(() => true)) await rotateHistory().catch(() => {});
   return saved;
@@ -707,11 +774,12 @@ async function apiUndo(req, res) {
     try {
       step = await peekUndo(ROOT);
       if (!step) return json(res, { error: '没有可撤销的操作' }, 409, req);
+      if (!matchesUndoStep(current.lib,step))return json(res,{ok:false,error:'没有与本次修改匹配的撤销快照，已保留当前记录。'},409,req);
       lib = JSON.parse(step.text.replace(/^\uFEFF/, ''));
+      validateRestorableLibrary(lib);
     } catch (e) {
       return json(res, { ok: false, error: '撤销快照坏了：' + e.message }, 500, req);
     }
-    if (!Array.isArray(lib.watching)) return json(res, { ok: false, error: '快照里没有 watching' }, 500, req);
     const autoIds = new Set(current.lib.watching.filter(entry =>
       entry.auto_catchup === true && isCatchup(entry) && !entry.watch_mode_manual).map(entry => String(entry.id)));
     for (const entry of lib.watching) {
@@ -723,7 +791,7 @@ async function apiUndo(req, res) {
     if (step.historyId) voided.add(step.historyId);
     if (voided.size) lib.void_history = [...voided];
     await saveLibrary(lib, { pushUndo: false, source: 'undo' });
-    await step.remove();
+    await step.remove().catch(error=>logLine('warn','撤销已完成，快照清理失败 '+error.code));
     await appendHistory({ ts: new Date().toISOString(), date: cstParts().date, undo: true, watching: lib.watching.length });
     const rebuilt = await rebuildToday();
     logLine('info', `撤销：回到 watching=${lib.watching.length} 份快照`);
@@ -920,6 +988,7 @@ async function apiProgress(req, res) {
     const finished = isWatchFinished(w);
     if (!wasFinished && finished && wantSet === null) w.finished_at = date;
     if (wasFinished && !finished) delete w.finished_at;
+    const receipt={};
     const saved = await saveProgress(lib, {
       history_id: historyId,
       ts: new Date().toISOString(),
@@ -934,10 +1003,10 @@ async function apiProgress(req, res) {
         ['desktop', 'panel'].includes(body.client) ? body.client : 'progress',
       ...(priorDate ? { prior_last_watched: priorDate } : {}),
       ...(isCatchup(w) ? { watch_mode: 'catchup' } : {}),
-    }, 'progress');
+    }, 'progress',receipt);
     return { code: 200, payload: { ok: true, id, prev, ep_status: next, eps, watched_count: episodeCoverage(w).count,
       finished, became_finished: finished && !wasFinished, changed: true,
-      history_id: historyId, revision: createHash('sha256').update(saved).digest('hex') } };
+      ...receipt, history_id: historyId, revision: createHash('sha256').update(saved).digest('hex') } };
   });
 
   // 重建在锁外：见 rebuildToday() 的注释。返回码 200 时统一补 rebuilt 信息。
@@ -1271,11 +1340,12 @@ async function apiWatchRewatch(req, res) {
       if (completed) found.entry.finished_at = completed;
     }
     const historyId = result.history ? randomBytes(16).toString('hex') : null;
+    const receipt={};
     const saved = result.history
       ? await saveProgress(lib, { ...result.history, history_id: historyId, ts, date, id: String(found.entry.id),
-        name: found.entry.name_cn || found.entry.name || String(found.entry.id), source: body.watched_on == null ? 'panel' : 'backfill' }, 'watch:rewatch')
-      : await saveLibrary(lib, { source: 'watch:rewatch' });
-    return { round: result.round, changed: true, history_id: historyId, revision: hash(saved) };
+        name: found.entry.name_cn || found.entry.name || String(found.entry.id), source: body.watched_on == null ? 'panel' : 'backfill' }, 'watch:rewatch',receipt)
+      : await saveLibrary(lib, { source: 'watch:rewatch',receipt });
+    return { ...receipt,round: result.round, changed: true, history_id: historyId, revision: hash(saved) };
   });
   if (outcome.error) return json(res, { error: outcome.error }, outcome.code, req);
   return json(res, { ok: true, ...outcome }, 200, req);
@@ -1477,7 +1547,9 @@ async function updateWatch(req, res, source, change) {
     const lib = await readLibrary(ROOT);
     const edited = change(lib);
     if (edited.changed) {
-      const saved = await saveLibrary(lib, { source });
+      const receipt={};
+      const saved = await saveLibrary(lib, { source,receipt });
+      Object.assign(edited,receipt);
       edited.revision = createHash('sha256').update(saved).digest('hex');
     }
     return edited;
@@ -1820,11 +1892,9 @@ async function apiRestore(req, res) {
       catch (error) { return { code: 409, payload: { error: error.message } }; }
       let recovery = current ? 'data/library.json.bak' : null;
       if (!current && raw.length) {
-        recovery = 'data/backups/pre-restore-' + randomBytes(8).toString('hex') + '.raw';
-        await fs.mkdir(path.join(ROOT, 'data/backups'), { recursive: true });
-        await writeFileAtomic(path.join(ROOT, recovery), raw);
+        recovery=await preserveBeforeRestore(ROOT,raw);
       }
-      await saveLibrary(restored, { backup: !!current, source: 'restore:' + name });
+      await saveLibrary(restored, {backup:!!current,requireBackup:!!current,source:'restore:'+name});
       return { code: 200, payload: { ok: true, restored: name, id, recovery }, write: true };
     } catch (e) {
       if (e.code === 'ENOBACKUP') {
@@ -1853,13 +1923,18 @@ async function apiMigration(req, res) {
   let data;
   try { data = parseMigration(body.migration); }
   catch (error) { return json(res, { error: error.message }, 400, req); }
+  // Speech can cause sound on the destination machine. Only restore it by
+  // explicit selection, both for preview and for the revision-bound import.
+  if (data.desktop?.appearance && body.restore_speech !== true) {
+    for (const key of ['speech_rate','speech_muted','auto_local_voice']) delete data.desktop.appearance[key];
+  }
   const result = await withWriteLock(async () => {
     const current = await migrationState(ROOT);
     const desktop = await desktopRestorePlan(ROOT, current, data.desktop);
     const source = migrationSourceRevision(desktop ? { data, desktop } : data);
     const target = migrationSourceRevision({ revision: current.revision, version: VERSION, root: ROOT });
     if (body.preview === true) return { code: 200, payload: {
-      ok: true, source, target, incoming: migrationSummary(data), current: migrationSummary(current.data),
+      ok: true, source, target, incoming: migrationSummary(data,ROOT), current: migrationSummary(current.data,ROOT),
       source_version: data.source_version, target_version: VERSION, target_root: ROOT, created_at: data.created_at,
       changes: migrationChanges(current.data, data),
       ...(desktop ? { desktop } : {}),
@@ -1869,8 +1944,8 @@ async function apiMigration(req, res) {
     }
     const backup = await importMigration(ROOT, current, data, desktop);
     const readback = await migrationState(ROOT).catch(() => null);
-    return { code: 200, payload: { ok: true, backup, readback: readback ? migrationSummary(readback.data) : null,
-      desktop_pending: Boolean(data.desktop?.notes || data.desktop?.appearance || data.desktop?.favorites) }, write: true };
+    return { code: 200, payload: { ok: true, backup, readback: readback ? migrationSummary(readback.data,ROOT) : null,
+      desktop_pending: Boolean(data.companion_profiles || data.desktop?.notes || data.desktop?.appearance || data.desktop?.favorites) }, write: true };
   });
   if (result.write) Object.assign(result.payload, rebuildInfo(await rebuildToday()));
   return json(res, result.payload, result.code, req);
@@ -2017,7 +2092,7 @@ async function apiDesktopAppearance(req, res) {
  *
  * 她怎么称呼你。存在 `data/library.json` 的 `user.nickname_for_pet`（属于用户数据，
  * 不是设备偏好），写完立刻重算 today.txt，桌宠下次取数据就会换称呼。
- * 生气时的「不届き者」这类固定说法不走这里（见 lib/persona.mjs 的 RESERVED_TERMS）。
+ * 角色固定用语由角色包提供。
  */
 async function apiNickname(req, res) {
   if (!guardWrite(req, res)) return;
@@ -2026,12 +2101,17 @@ async function apiNickname(req, res) {
   if (!body) return;   // 坏 JSON / 超限已经回过响应，别再往下走（以前就是这里让进程 exit 1）
   const r = normalizeNickname(body.nickname);
   if (!r.ok) return json(res, { ok: false, error: r.error }, 400, req);
-  await withWriteLock(async () => {
+  const saved=await withWriteLock(async () => {
+    const {id,revision}=await selectedCharacter(await readSettings());
+    if ((body.character && body.character!==id) || (Object.hasOwn(body,'role_revision') && (body.role_revision||null)!==revision))return false;
     const lib = await readLibrary(ROOT);
     lib.user = lib.user || {};
-    lib.user.nickname_for_pet = r.value;
+    const packVoice=voicePack(id)?.book?.usePackVoice;
+    lib.user[id==='tiara'&&!packVoice?'nickname_for_pet':'nickname_for_'+id] = r.value;
     await saveLibrary(lib, { source: 'nickname' });
+    return true;
   });
+  if (!saved)return json(res,{ok:false,error:'伙伴已切换，请刷新后重新设置称呼。'},409,req);
   const rebuilt = await rebuildToday();
   json(res, { ok: true, nickname: r.value, ...rebuildInfo(rebuilt) }, 200, req);
 }
@@ -3088,16 +3168,18 @@ async function apiLogs(req, res) {
  */
 async function apiSay(req, res) {
   let lib;
-  let talks;
+  let talks, settings, identity;
   try {
     lib = await readLibrary(ROOT);
-    talks = await readJSON('data/talks.json');
+    settings=await readSettings();
+    identity=characterInfo(lib,await currentCharacter(settings));
+    talks=voicePack(identity.id)?.book.pools ?? await readJSON('data/talks.json');
   } catch (e) {
     return json(res, { ok: false, error: String(e.message || e) }, 500, req);
   }
   const now = new Date();
-  const t = buildToday(lib, now, { clock: (await readSettings()).clock });
-  const nick = lib.user?.nickname_for_pet || '主人';
+  const t = buildToday(lib, now, { clock: settings.clock });
+  const nick = identity.address;
   const skip = new Set(['remind', 'midnight']);
   // ?pool=bump 只从那个池里抽 —— 调台词时不用开桌宠等它随机挑
   const wantPool = new URL(req.url, 'http://127.0.0.1').searchParams.get('pool');
@@ -3107,6 +3189,7 @@ async function apiSay(req, res) {
   const lines = [];
   for (const [k, pool] of Object.entries(talks)) {
     if (skip.has(k) || !Array.isArray(pool)) continue;
+    if(!wantPool && (identity.id!=='tiara'||identity.packVoice) && !['random','chat'].includes(k)) continue;
     if (wantPool && k !== wantPool) continue;
     // 记下来自哪个池：面板调试时能看出「这句是从 random 还是 nade 里挑的」
     for (const l of pool) if (l && l.text) lines.push({ ...l, _pool: k });
@@ -3114,16 +3197,19 @@ async function apiSay(req, res) {
   if (!lines.length) return json(res, { ok: false, error: 'talks.json 里没有可用台词' }, 404, req);
   const l = lines[Math.floor(Math.random() * lines.length)];
   const text = String(l.text)
-    .replace(/\{nickname\}/g, nick)
+    .replace(/\{nickname\}/g,()=>nick).replace(/\{character\}/g,()=>identity.name)
     .replace(/\{weekday_cn\}/g, t.weekday_cn)
     .replace(/\{date\}/g, t.date)
     .replace(/\{count\}/g, String(t.today.length))
     .replace(/\{behind\}/g, String(t.behindAll?.[0]?.behind ?? 0))
-    .replace(/\{summary\}/g, summarize(t, lib))
-    .replace(/\{names\}/g, t.today.map((s) => s.name_cn || s.name).join('、'))
-    .replace(/\{name_cn\}/g, t.today[0]?.name_cn || t.today[0]?.name || '')
+    .replace(/\{summary\}/g,()=>stationSummary(t,lib,identity))
+    .replace(/\{names\}/g, ()=>t.today.map((s) => s.name_cn || s.name).join('、') || '今天空场')
+    .replace(/\{name_cn\}/g, ()=>t.today[0]?.name_cn || t.today[0]?.name || t.behindAll?.[0]?.name_cn || '示例番组')
     .replace(/\{time_cst\}/g, t.today[0]?.time_cst || '');
-  json(res, { ok: true, text, face: l.face ?? 0, pool: l._pool || '' }, 200, req);
+  const plain=identity.id==='tiara'&&!identity.packVoice?text:text.replace(/\{(?:behind_count|pending)\}/g,String(t.behindAll?.length||0))
+    .replace(/\{weekday\}/g,t.weekday_cn).replace(/\{hour\}/g,String(cstParts(now).hour))
+    .replace(/\{[a-z_]+\}/g,'—');
+  json(res, { ok: true, text:plain, face: l.face ?? 0, pool: l._pool || '',character:identity.name }, 200, req);
 }
 
 // ---------------- /api/version + /api/health ----------------
@@ -3271,7 +3357,7 @@ async function apiPanelRevision(req, res) {
     return hash(JSON.stringify(stats));
   };
   const [revision, reminder_revision] = await Promise.all([
-    revisionOf(['data/library.json', 'data/settings.json', 'data/history.jsonl']),
+    revisionOf(['data/library.json','data/settings.json','data/history.jsonl','cache/character-packs.json','cache/active-character.json']),
     revisionOf(['data/state.json', 'data/reminder-history.json', REMINDER_ACTIONS, 'data/reminder-snoozes.json']),
   ]);
   return json(res, { ok: true, revision, reminder_revision, version: VERSION }, 200, req);
@@ -3462,6 +3548,14 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
+    if (url === '/api/characters') {
+      if(req.method!=='GET')return json(res,{error:'use GET'},405,req);
+      const {catalog}=installedPacks(ROOT);
+      return json(res,{ok:true,active:await currentCharacter(await readSettings()),
+        characters:catalog.items.map(c=>({id:c.id,name:c.name,version:c.version,lines:c.book.count,
+          skins:c.skins.map(s=>({key:s.shell,label:s.label,live:!!s.model||!!(s.automatic&&c.skins.some(v=>(v.shell===s.automatic.full||v.shell===s.automatic.half)&&v.model)),half:s.half,...(s.automatic?{automatic:true}:{})}))})),
+        issue_count:catalog.issues.length},200,req);
+    }
     if (url.startsWith('/api/state')) return await apiState(req, res);
     if (url === '/api/season/airing') return await apiSeasonAiring(req, res);
     if (url.startsWith('/api/season/apply')) return await apiSeasonApply(req, res);
@@ -3562,8 +3656,8 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     // 兜底：任何没被接住的异常都记日志，并按「还没发过响应」决定要不要回 500。
     // 这条 catch 以前是二次 writeHead 的源头（ERR_HTTP_HEADERS_SENT 直接把进程带走）。
-    if (e.code === 'EPROGRESSRECOVERY' && !recoveryIssue) enterRecovery(e);
-    if (!res.headersSent && ['EPROGRESSRECOVERY', 'ERECOVERYREADONLY'].includes(e.code))
+    if (['EPROGRESSRECOVERY','EMIGRATIONRECOVERY'].includes(e.code) && !recoveryIssue) enterRecovery(e);
+    if (!res.headersSent && ['EPROGRESSRECOVERY','EMIGRATIONRECOVERY','ERECOVERYREADONLY'].includes(e.code))
       return json(res, { ok: false, error: recoveryIssue.message, recovery: recoveryIssue }, 503, req);
     const msg = String(e && e.message ? e.message : e);
     logLine('error', `处理 ${req.method} ${url} 时出错：${msg}`);

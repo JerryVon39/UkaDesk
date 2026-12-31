@@ -9,6 +9,8 @@
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import { ensureWebView } from './webview2.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +18,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const CANDIDATE_CSC = [
   'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
-  'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe',
 ];
 
 const csc = CANDIDATE_CSC.find((p) => fs.existsSync(p));
@@ -45,48 +46,33 @@ if (missing.length) {
   process.exit(1);
 }
 
-const src = path.join(ROOT, 'pet', 'Pet.cs');
-const out = path.join(ROOT, 'pet', 'Pet.exe');
-const manifest = path.join(ROOT, 'pet', 'app.manifest');
+const pet = path.join(ROOT, 'pet');
+const out = path.join(pet, 'Pet.exe');
 const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('桌宠版本须为三段数字');
-const versionSource = path.join(ROOT, 'pet', `.assembly-version-${process.pid}.tmp`);
-
-const args = [
-  '/nologo',
-  '/target:winexe',
-  '/platform:anycpu',
-  '/optimize+',
-  '/codepage:65001', // Pet.cs 是无 BOM 的 UTF-8，不指定的话 csc 会按系统 ANSI 读，中文全变乱码
-  `/out:${out}`,
-  `/win32manifest:${manifest}`, // DPI 感知：不加的话 125% 缩放下界面会被裁掉右边
-  ...refs.map((r) => `/r:${r}`),
-  src,
-  path.join(ROOT, 'pet', 'Companion.cs'),
-  path.join(ROOT, 'pet', 'CompanionPresentation.cs'),
-  path.join(ROOT, 'pet', 'DesktopExtras.cs'),
-  path.join(ROOT, 'pet', 'DesktopWindow.cs'),
-  path.join(ROOT, 'pet', 'DesktopActivities.cs'),
-  path.join(ROOT, 'pet', 'PanelHost.cs'),
-  path.join(ROOT, 'pet', 'ReminderHistory.cs'),
-  path.join(ROOT, 'pet', 'ReminderQueue.cs'),
-  path.join(ROOT, 'pet', 'ReminderPresentation.cs'),
-  path.join(ROOT, 'pet', 'ShellLayout.cs'),
-  path.join(ROOT, 'pet', 'DesktopAppearance.cs'),
-  versionSource,
-];
-
-console.log(`[build_pet] csc: ${csc}`);
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ukadesk-build-'));
 try {
-  fs.writeFileSync(versionSource, `[assembly: System.Reflection.AssemblyVersion("${version}.0")]\n`);
-  const stdout = execFileSync(csc, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (stdout.trim()) console.log(stdout.trim());
-  const kb = (fs.statSync(out).size / 1024).toFixed(0);
-  console.log(`[build_pet] ok → pet/Pet.exe (${kb}KB)`);
-} catch (e) {
-  const msg = (e.stdout || '') + (e.stderr || '') || e.message;
-  console.error('[build_pet] 编译失败：\n' + msg);
-  process.exitCode = 1;
+  const versionSource = path.join(scratch, 'Version.cs');
+  const playerSource = path.join(scratch, 'ShioriManifest.g.cs');
+  fs.writeFileSync(versionSource, '[assembly: System.Reflection.AssemblyVersion("' + version + '.0")]\n');
+  execFileSync(process.execPath, [path.join(ROOT, 'tools/build_shiori.mjs'), '--out', playerSource],
+    { cwd: ROOT, windowsHide: true, stdio: 'inherit' });
+  ensureWebView(pet, scratch);
+  for (const name of ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.Wpf.dll']) refs.push(path.join(pet, name));
+  const sources = fs.readdirSync(pet).filter(name => /^[A-Za-z][A-Za-z0-9_]*\.cs$/.test(name)).sort();
+  if (sources.some(name => /^(?:PrivateCatalog|Version)\.cs$/i.test(name))) throw new Error('请在干净的公开源码目录构建。');
+  const args = [
+    '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
+    '/out:' + out, '/win32manifest:' + path.join(pet, 'app.manifest'),
+    '/resource:' + path.join(ROOT, 'lib', 'shiori-default.json') + ',UkaDesk.ShioriVoice',
+    ...refs.map(r => '/r:' + r),
+    ...sources.map(name => path.join(pet, name)),
+    versionSource, playerSource,
+  ];
+  execFileSync(csc, args, { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+  console.log('[build_pet] ok → pet/Pet.exe (' + (fs.statSync(out).size / 1024).toFixed(0) + ' KB, x64)');
 } finally {
-  fs.rmSync(versionSource, { force: true });
+  if (fs.realpathSync(path.dirname(scratch)) === fs.realpathSync(os.tmpdir()) &&
+      !fs.lstatSync(scratch).isSymbolicLink() && path.basename(scratch).startsWith('ukadesk-build-'))
+    fs.rmSync(scratch, { recursive: true, force: true });
 }

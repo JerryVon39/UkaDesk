@@ -10,7 +10,19 @@ const checkedAt = new Date(index.checked_at);
 if (!Number.isFinite(+checkedAt) || !/^[a-f0-9]{64}$/.test(index.source_sha256 || ''))
   throw new Error('季度目录缺少有效的核对时间或来源散列');
 
-const lastRequired = currentSeason(process.argv.includes('--current') ? new Date() : checkedAt);
+const supplements = index.supplements ?? {};
+const textSeasons = index.metadata_only ?? [];
+if (!Array.isArray(textSeasons) || new Set(textSeasons).size !== textSeasons.length ||
+    textSeasons.some(q => !Object.hasOwn(index.seasons, q) || !Object.hasOwn(supplements, q)))
+  throw new Error('缺少元数据季度的来源记录');
+const lastSnapshot = textSeasons.reduce((d, q) => {
+  const source = supplements[q], date = new Date(source.checked_at);
+  if (!Number.isFinite(+date) || !/^[a-f0-9]{64}$/.test(source.source_sha256) ||
+      currentSeason(date) !== q || source.source !== index.source || !source.version)
+    throw new Error('无效的季度增量来源 ' + q);
+  return date > d ? date : d;
+}, checkedAt);
+const lastRequired = currentSeason(process.argv.includes('--current') ? new Date() : lastSnapshot);
 for (let q = FIRST_CATALOG_SEASON; q <= lastRequired; q = shiftSeason(q, 1)) {
   if (!Number.isInteger(index.seasons?.[q]) || index.seasons[q] < 1)
     throw new Error(`缺少随包季度 ${q}，请先生成包含该季的本地目录`);
@@ -25,7 +37,14 @@ for (const [q, expected] of Object.entries(index.seasons)) {
     throw new Error(`季度 ${q} 的清单和实际条目数不一致`);
   const ids = new Set(items.map(item => String(item.id || '')));
   if (ids.has('') || ids.size !== total) throw new Error(`季度 ${q} 有重复或缺失的条目编号`);
-  ids.forEach(id => all.add(id));
+  const metadataOnly = textSeasons.includes(q);
+  if (metadataOnly && !items.some(row => row.weekday && row.time_cst))
+    throw new Error('增量目录缺少播出时段 ' + q);
+  for (const id of ids) {
+    if ((index.missing_covers?.[id] === 'metadata_only') !== metadataOnly)
+      throw new Error('元数据季和封面记录不一致 ' + q);
+    all.add(id);
+  }
   entryCount += total;
 }
 

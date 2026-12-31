@@ -172,7 +172,7 @@ namespace UkagakaBangumi
         {
             _guessTarget = _rnd.Next(1, 21);
             _guesses.Clear();
-            _guessMessage = "会长，猜猜我把哪个数字写在记录簿上了。";
+            _guessMessage = PackVoice ? PersonText("guess") : "猜猜我把哪个数字写在手账上了。";
             RenderGuessGame();
         }
 

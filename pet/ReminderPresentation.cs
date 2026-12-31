@@ -139,7 +139,9 @@ namespace UkagakaBangumi
             }
             bool quiet = _quietUntil > now || ReminderQuiet(settings, now);
             bool bubble = ReminderCanSpeak;
-            if (!quiet && (FocusActive || (IsVisible && !_reminderTrayOnly && !bubble))) return;
+            // A pinned line can stay indefinitely. Keep the scheduled event timely
+            // through the existing tray path instead of waiting for the line to go away.
+            if (!quiet && (FocusActive || (IsVisible && !IsHeld && !_reminderTrayOnly && !bubble))) return;
             // The snapshot may still be from before midnight or before the latest library write.
             if (V("date", "") != ReminderDate(now) || V("previous_date", "") != ReminderDate(now - 86400))
             {

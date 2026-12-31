@@ -28,7 +28,9 @@ const missing = [];
 const add = (name, data) => files.push({ name, data: Buffer.from(data, 'utf8') });
 function include(name, optional = false, source = root) {
   try {
-    const data = fs.readFileSync(path.join(source, name));
+    const file = path.join(source, name);
+    if (!fs.lstatSync(file).isFile()) throw new Error('SSP 必须使用普通文件：' + name);
+    const data = fs.readFileSync(file);
     if (name.endsWith('/descript.txt')) {
       add(name, data.toString('utf8').replace(/\r\n|\r|\n/g, '\r\n'));
     } else files.push({ name, data });
@@ -45,7 +47,7 @@ const window = withReleaseStage(root, stage => {
   return sspSnapshotWindow(JSON.parse(fs.readFileSync(path.join(stage, 'ghost/master/today.json'), 'utf8')).date);
 }, { privateSnapshot: isPrivate });
 add('readme.txt', `charset,UTF-8
-UkaDesk · TIARA 人格（SSP）
+UkaDesk · 栞（SSP 静态版）
 
 安装
   · 把 ZIP 拖到 SSP，或把其中的 ghost、shell 两个目录解压到 SSP/ghost/${directory}/。
@@ -53,11 +55,11 @@ UkaDesk · TIARA 人格（SSP）
   · 使用 YAYA Tc608-3 或兼容版本，并把 SHIORIES 的 dic/system/yaya_base 目录复制到 ghost/master/yaya_base。
     https://github.com/YAYA-shiori/yaya-shiori/releases
     https://github.com/YAYA-shiori/shiories/releases
-  · 已安装 YAYA 版时，更新后重载原人格即可。双击 TIARA 打开案件簿。
+  · 已安装 YAYA 版时，更新后重载原人格即可。双击栞打开场记本。
 
 排片
 ${isPrivate ? '  · 这是私人快照，含本机排片、称呼和观看资料，只供自己使用。\n  · 提醒覆盖北京时间 ' + window.from + ' 至 ' + window.to + '（含首尾）。' :
-  '  · 公开安装包使用空番库，安装后可以使用人格和案件簿。\n  · 如需把自己的排片带到 SSP，在源码或便携版目录运行 node tools/pack_ssp.mjs --private-snapshot。'}
+  '  · 公开安装包使用空番库，安装后可以使用人格和场记本。\n  · 如需把自己的排片带到 SSP，在源码或便携版目录运行 node tools/pack_ssp.mjs --private-snapshot。'}
 `.replace(/\r?\n/g, '\r\n'));
 
 include('shell/master/descript.txt');

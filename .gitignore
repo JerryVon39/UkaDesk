@@ -5,7 +5,6 @@ pet/obj/
 *.log
 *.bak
 data/state.json
-data/companion-import.json
 data/.migration-pending.json
 data/today.json
 data/library.json.bak*
@@ -41,3 +40,18 @@ data/covers/
 
 # ===== 原子写留下的临时文件（正常不该有；出现说明上次写盘被打断）=====
 *.tmp
+
+# 仅保留工厂包；自建伙伴、备份和编译产物留在设备上。
+pet/*.dll
+pet/WebView2-*.txt
+pet/ShioriManifest.g.cs
+characters/*
+!characters/tiara/
+!characters/bindings.json
+!characters/README.md
+characters/tiara/art/*-????????-????-????-????-????????????/
+characters/tiara/live/
+characters/tiara/*.bak
+data/desk-recovery/
+data/character-packs/
+data/companion-import.json

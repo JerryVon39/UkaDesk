@@ -1,0 +1,6 @@
+player/*.mjs text eol=lf
+player/index.html text eol=lf
+*.png binary
+*.ico binary
+*.jpg binary
+*.bat text eol=crlf

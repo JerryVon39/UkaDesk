@@ -2,6 +2,16 @@
 
 从源码运行需要 Node.js 18 或更新版本。编译 Windows 桌宠需要 Windows 上的 .NET Framework 4.x。使用便携包的读者可以先看[用户指南](../README.md)。
 
+## 当前默认伙伴
+
+栞的角色包在 `characters/tiara`，历史账号和存档继续使用 `tiara`。自动构图由 `art.json` 选择内置全身或半身。自建角色使用独立 ID，只载入验证过的本地数据和图片。静态回退和 SSP 兼容素材位于 `shell`。
+
+- `player/` 是自包含的 WebGL 2 与 Canvas 播放器。眼睑、瞳孔、表情和动作数据均随仓库提供，不需要安装 Cubism。只允许内置角色使用这套代码。
+- `tools/build_shiori.mjs` 按 `lib/player-files.mjs` 的清单对源码和资源计算散列。Windows 编译时将清单嵌入 Pet.exe，修改 player 后必须重新编译。Windows x64 构建需要 .NET Framework 4.x 和 PowerShell。首次编译从 NuGet 下载固定版本的 WebView2 SDK，验证 SHA-256 后提取组件和许可。也可用 `UKADESK_WEBVIEW2_NUPKG` 指定同一包的绝对路径。
+- `node tools/character-packs.mjs check` 验证角色包。编辑器的本机备份和导入角色不会随工厂包发布。请使用全新检出运行发布构建，不在这份工作区创建个人档案。
+- 旧版工具和历史记录中保留的 TIARA 是兼容名称。当前 SSP 的静态立绘取自栞，角色包可使用不同分辨率，原版素材处理示例不限制当前尺寸。
+
+
 ## 本地开发
 
 - 运行 `node tools/build_today.mjs` 生成今日快照，运行 `node server.mjs` 启动本地面板。终端会显示实际地址。
@@ -70,7 +80,7 @@
 │  ├─ today.txt           # 桌宠读取的今日数据（键=值）
 │  └─ today.json          # 生成的整周排片表（含 all_shows）
 ├─ shell/
-│  ├─ master/             # 当前生效的立绘（surface0-6.png + talk.png）
+│  ├─ master/             # 当前生效的立绘（surface0-6.png）
 │  └─ tiara2/             # 备用立绘组（switch_shell 可切）
 ├─ tools/
 │  ├─ build_today.mjs     # library.json → today.txt / today.json
@@ -515,7 +525,7 @@ node tools/switch_shell.mjs
 
 ## 10. SSP 伪春菜人格
 
-Ghost 使用 YAYA，从 `data/talks.json` 和番组库生成。双击 TIARA 打开案件簿，可以查看今日排片、今天下一部、补番清单，也可以闲聊、摸头和听自我介绍。当前套装用低落、平静和微笑表情代替困倦、思考和害羞。
+Ghost 使用 YAYA，从 `data/talks.json` 和番组库生成。双击栞打开场记本，可以查看今日排片、今天下一部、补番清单，也可以闲聊、摸头和听自我介绍。栞包含困倦、思考、害羞等七种表情。
 
 ### 10.1 生成与安装
 
@@ -533,7 +543,7 @@ node tools/pack_ssp.mjs --private-snapshot
 
 YAYA 在 SSP 允许说话时每 30 秒读取一次 `today.json`。只处理北京时间快照所覆盖的七天内、自己在追且未静音的排片，并遵守临时调档日期。开播后五分钟内可播报，同一天同一部只提醒一次。
 
-SSP 的案件簿按快照展示。观看进度在桌宠或网页面板记录。
+SSP 的场记本按快照展示。观看进度在桌宠或网页面板记录。
 
 ## 11. 命令行手册
 

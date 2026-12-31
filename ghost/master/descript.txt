@@ -1,6 +1,6 @@
 charset,UTF-8
 type,ghost
 name,番组管家（YAYA）
-sakura.name,TIARA
+sakura.name,栞
 kero.name,阿番
 shiori,yaya.dll

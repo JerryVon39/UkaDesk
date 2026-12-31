@@ -1,0 +1,266 @@
+{
+  "gestures": {
+    "head": [
+      "Touch:0"
+    ],
+    "face": [
+      "Hold:0",
+      "React:0",
+      "React:2",
+      "Page:1",
+      "Greet:0",
+      "Greet:1",
+      "Hold:1"
+    ],
+    "foot": [
+      "React:0",
+      "React:2",
+      "Page:0"
+    ],
+    "body": [
+      "Touch:1",
+      "Page:0"
+    ],
+    "rest": [
+      "Rest:0"
+    ]
+  },
+  "emotions": {
+    "calm": {
+      "face": "normal",
+      "clip": "Idle:0",
+      "form": 0
+    },
+    "smile": {
+      "face": "happy",
+      "clip": "Greet:0",
+      "form": 71
+    },
+    "wink": {
+      "face": "happy",
+      "clip": "Greet:1",
+      "form": 76
+    },
+    "tease": {
+      "face": "happy",
+      "clip": "Page:1",
+      "form": 62
+    },
+    "curious": {
+      "face": "think",
+      "clip": "Page:0",
+      "form": 24
+    },
+    "question": {
+      "face": "think",
+      "clip": "Page:0",
+      "form": -6
+    },
+    "think": {
+      "face": "think",
+      "clip": "Page:0",
+      "form": 3
+    },
+    "surprise": {
+      "face": "surprise",
+      "clip": "React:0",
+      "form": 5
+    },
+    "shock": {
+      "face": "surprise",
+      "clip": "React:0",
+      "form": -23
+    },
+    "bashful": {
+      "face": "bashful",
+      "clip": "Hold:0",
+      "form": -9
+    },
+    "doubt": {
+      "face": "think",
+      "clip": "Page:1",
+      "form": -34
+    },
+    "protest": {
+      "face": "sad",
+      "clip": "React:2",
+      "form": -72
+    },
+    "sheepish": {
+      "face": "bashful",
+      "clip": "Hold:0",
+      "form": 22
+    },
+    "concern": {
+      "face": "sad",
+      "clip": "React:1",
+      "form": -42
+    },
+    "wistful": {
+      "face": "sad",
+      "clip": "React:1",
+      "form": -44
+    },
+    "moved": {
+      "face": "happy",
+      "clip": "Hold:1",
+      "form": 35
+    },
+    "sleepy": {
+      "face": "sleepy",
+      "clip": "Rest:0",
+      "form": -22
+    },
+    "cry": {
+      "face": "sad",
+      "clip": "React:3",
+      "form": -79
+    }
+  },
+  "portraitCues": {
+    "Hello": {
+      "standard": "hello",
+      "mini": "hello",
+      "expression": 1
+    },
+    "Tea": {
+      "standard": "tea",
+      "mini": "tea",
+      "expression": 11
+    },
+    "Pat": {
+      "standard": "hug",
+      "mini": "cover",
+      "expression": 8
+    },
+    "Protest": {
+      "standard": "cross",
+      "mini": "hips",
+      "expression": 4
+    },
+    "Poke": {
+      "standard": "behind",
+      "mini": "behind",
+      "expression": 6
+    },
+    "Hug": {
+      "standard": "hug",
+      "mini": "hug",
+      "expression": 9
+    },
+    "Noted": {
+      "standard": "default",
+      "mini": "behind",
+      "expression": 11
+    },
+    "Reminder": {
+      "standard": "point",
+      "mini": "sign",
+      "expression": 3
+    },
+    "Finale": {
+      "standard": "hello",
+      "mini": "cheer",
+      "expression": 2
+    },
+    "Read": {
+      "standard": "read",
+      "mini": "sit",
+      "expression": 3
+    },
+    "Think": {
+      "standard": "think",
+      "mini": "behind",
+      "expression": 14
+    },
+    "Rest": {
+      "standard": "behind",
+      "mini": "knees",
+      "expression": 15
+    },
+    "Doze": {
+      "standard": "behind",
+      "mini": "knees",
+      "expression": 15
+    },
+    "Sleep": {
+      "standard": "behind",
+      "mini": "sleep",
+      "expression": 13
+    },
+    "Stretch": {
+      "standard": "stretch",
+      "mini": "cheer",
+      "expression": 2
+    },
+    "Wake": {
+      "standard": "stretch",
+      "mini": "behind",
+      "expression": 6
+    },
+    "Proud": {
+      "standard": "turn",
+      "mini": "hips",
+      "expression": 10
+    },
+    "TeaBreak": {
+      "standard": "tea",
+      "mini": "tea",
+      "expression": 11
+    }
+  },
+  "clips": {
+    "Idle:0": "晚场 · 等你回来",
+    "Greet:0": "翻开手账 · 你好",
+    "Greet:1": "眨眼 · 替你留座",
+    "Page:0": "页角 · 想一想",
+    "Page:1": "附注 · 小小吐槽",
+    "Hold:0": "扉页 · 害羞",
+    "Hold:1": "把这一页留下",
+    "React:0": "惊讶 · 还有彩蛋？",
+    "React:1": "轻声 · 别着急",
+    "React:2": "抗议 · 别翻那页",
+    "React:3": "不舍 · 片尾的灯",
+    "Rest:0": "散场 · 打个盹",
+    "Touch:0": "摸头 · 眯眼",
+    "Touch:1": "点点书封"
+  },
+  "lip": {
+    "open": "ParamMouthOpenY",
+    "form": "ParamMouthForm",
+    "hide": []
+  },
+  "hitAreas": {
+    "face": "Face",
+    "head": "Hair",
+    "body": "Body",
+    "foot": "Foot"
+  },
+  "resetParameters": [
+    "ParamAngleX",
+    "ParamAngleY",
+    "ParamAngleZ",
+    "ParamBlush",
+    "ParamBodyAngleX",
+    "ParamBodyAngleZ",
+    "ParamBook",
+    "ParamBrowForm",
+    "ParamBrowLY",
+    "ParamBrowRY",
+    "ParamEyeBallX",
+    "ParamEyeBallY",
+    "ParamEyeLOpen",
+    "ParamEyeROpen",
+    "ParamEyeSmile",
+    "ParamJewel",
+    "ParamMouthForm",
+    "ParamNod",
+    "ParamPoint",
+    "ParamPout",
+    "ParamPupil",
+    "ParamRaise",
+    "ParamTear",
+    "ParamWave"
+  ],
+  "spokenHits": true
+}

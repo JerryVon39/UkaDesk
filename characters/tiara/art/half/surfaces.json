@@ -1,0 +1,50 @@
+{
+  "size": {
+    "w": 1075,
+    "h": 1400
+  },
+  "slots": [
+    {
+      "face": "normal",
+      "idx": 0,
+      "file": "surface0.png",
+      "bytes": 1114330
+    },
+    {
+      "face": "happy",
+      "idx": 1,
+      "file": "surface1.png",
+      "bytes": 1108285
+    },
+    {
+      "face": "sad",
+      "idx": 2,
+      "file": "surface2.png",
+      "bytes": 1115228
+    },
+    {
+      "face": "surprise",
+      "idx": 3,
+      "file": "surface3.png",
+      "bytes": 1118750
+    },
+    {
+      "face": "sleepy",
+      "idx": 4,
+      "file": "surface4.png",
+      "bytes": 1094557
+    },
+    {
+      "face": "think",
+      "idx": 5,
+      "file": "surface5.png",
+      "bytes": 1119259
+    },
+    {
+      "face": "bashful",
+      "idx": 6,
+      "file": "surface6.png",
+      "bytes": 1130696
+    }
+  ]
+}

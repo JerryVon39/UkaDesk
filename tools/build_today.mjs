@@ -17,6 +17,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { addressOf } from '../lib/persona.mjs';
 import { createHash } from 'node:crypto';
 import { buildToday, timeline, summarize, cstParts, reminders, timeOfDay, actualSchedule, scheduledWeek } from '../lib/today.mjs';
 import { remainingEpisodes } from '../lib/watch-start.mjs';
@@ -68,7 +69,7 @@ async function main() {
   const now = dateArg ? dateFromArg(dateArg) : new Date();
   const t = buildToday(lib, now, { clock: settings.clock });
   const tl = timeline(t.today, now);
-  const nick = lib.user?.nickname_for_pet || '会長';
+  const nick = addressOf(lib);
   const { date: dateStr, hour, minute } = cstParts(now);
 
   /** "23:00"(+ "25:30") → 相对今日 00:00 CST 的 unix 秒；解析不了给空串 */

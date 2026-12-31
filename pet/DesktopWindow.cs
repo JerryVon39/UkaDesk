@@ -50,16 +50,22 @@ namespace UkagakaBangumi
         {
             get
             {
-                return _bubbleHost != null && _bubbleHost.Visibility == Visibility.Visible
-                    ? _uiRoot.RowDefinitions[_bubbleBelow ? 1 : 0].ActualHeight : 0;
+                // The card may be shorter than its transparent reservation.
+                // Always persist the same closed-window bounds as ApplyHeight(false).
+                return BubbleReading ? Math.Max(0, Height - ScaledH - 12) : 0;
             }
         }
 
-        double RestingTop { get { return _bubbleBelow ? Top : Top + BubbleBand; } }
+        double RestingTop { get { return _bubbleBelow && BubbleReading ? Top - 12 : Top + BubbleBand; } }
+
+        int BelowInsetPixels(int height)
+        {
+            return _bubbleBelow && BubbleReading && Height > 0 ? (int)Math.Round(12 * height / Height) : 0;
+        }
 
         int BubbleBandPixels(int windowHeight)
         {
-            return ActualHeight <= 0 ? 0 : Math.Min(windowHeight, (int)Math.Round(BubbleBand * windowHeight / ActualHeight));
+            return Height <= 0 ? 0 : Math.Min(windowHeight, (int)Math.Round(BubbleBand * windowHeight / Height));
         }
 
         void LoadDesktopWindow(JavaScriptSerializer serializer, Dictionary<string, object> state)
@@ -111,7 +117,7 @@ namespace UkagakaBangumi
             if (!_screenPositions.ContainsKey(screen.DeviceName) && _screenPositions.Count >= 16) return;
             int height = bounds.Bottom - bounds.Top;
             int band = BubbleBandPixels(height);
-            int artTop = bounds.Top + (_bubbleBelow ? 0 : band);
+            int artTop = bounds.Top + (_bubbleBelow ? -BelowInsetPixels(height) : band);
             int artHeight = height - band;
             _screenPositions[screen.DeviceName] = new ScreenPosition
             {
@@ -133,6 +139,7 @@ namespace UkagakaBangumi
             {
                 int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
                 var position = MonitorRecallPosition(work, width, height, BubbleBandPixels(height), _bubbleBelow, saved);
+                if (saved != null) position.Y += BelowInsetPixels(height);
                 SetWindowPos(hwnd, IntPtr.Zero, position.X, position.Y, 0, 0,
                     SWP_NOSIZE | SWP_NOACTIVATE | (raise && pass == 0 ? 0 : SWP_NOZORDER));
                 // Moving between monitors can resize the window through WM_DPICHANGED.

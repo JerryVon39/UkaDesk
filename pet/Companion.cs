@@ -28,35 +28,35 @@ namespace UkagakaBangumi
         static readonly CompanionStory[] Stories =
         {
             new CompanionStory("first-page", "手账第一页",
-                "会长，手账印歪了。第一页只够写一行。是写今天的日期，还是把位置留给我们第一次忘记看时间的那一晚？",
+                "邻座，手账印歪了。第一页只够写一行。是写今天的日期，还是把位置留给我们第一次忘记看时间的那一晚？",
                 "写下今天", "留一个空格",
                 "日期写好了。我在下面画了一条很短的线。以后要是忘了从哪天开始，就沿着这条线找回来。",
-                "那就空着。我夹了张纸条，免得以后以为自己漏填。上面写的是——等会长有空的时候。"),
+                "那就空着。我夹了张纸条，免得以后以为自己漏填。上面写的是——等邻座有空的时候。"),
             new CompanionStory("after-credits", "片尾之后",
-                "片尾字幕都走完了，桌面还亮着。我本来要把这页归档……会长，最后一话该写「看完了」，还是「还想再看」？",
+                "片尾字幕都走完了，桌面还亮着。我本来要把这页归档……邻座，最后一话该写「看完了」，还是「还想再看」？",
                 "写「看完了」", "写「还想再看」",
                 "好。「看完了」。我把句号写小一点，给你下次想起它的时候留个位置。",
                 "那我先不夹书签。……等等，夹在第一话好了。万一有一天你想从头再来呢。"),
             new CompanionStory("next-season", "寄给下一季",
                 "下一季的表还是空白。我想在页角给未来的我们留句话。你想提醒自己别追太多，还是记得把喜欢的留到有空的时候？",
                 "别排太满", "把喜欢的留好",
-                "我写了「留一个晚上给自己」。如果到时候你忘了，我可以装作这是学生会规定。",
+                "我写了「留一个晚上给自己」。如果到时候你忘了，我可以装作这是影院的规定。",
                 "写好了。等你有空，我把那一页翻给你。今天先合上，喜欢的东西可以慢慢看。"),
             new CompanionStory("two-cups", "两杯茶",
-                "办公室有两只杯子。一只放在我的记录簿旁，一只给会长。下次见面，先喝茶，还是先看今天的安排？",
+                "放映室有两只杯子。一只放在我的记录簿旁，一只给邻座。下次见面，先喝茶，还是先看今天的安排？",
                 "先喝茶", "先说今天的安排",
                 "我把茶杯放在门边了。下次你一来，我就先把杯子递给你。",
-                "好。今日安排放在最上面，茶放右手边。会长进门就能看到。", 20),
-            new CompanionStory("after-duty", "值日后的十分钟",
-                "值日结束以后，还有十分钟才到锁门的时间。会长想安静坐一会儿，还是让我记得叫你起来休息？",
+                "好。今日安排放在最上面，茶放右手边。邻座进门就能看到。", 20),
+            new CompanionStory("after-duty", "散场后的十分钟",
+                "散场以后，还有十分钟才到锁门的时间。邻座想安静坐一会儿，还是让我记得叫你起来休息？",
                 "让我安静一会儿", "提醒我休息",
-                "好。我只说一声时间到了。剩下的事，等会长准备好再聊。",
+                "好。我只说一声时间到了。剩下的事，等邻座准备好再聊。",
                 "那我会提醒你放下笔，喝水，走两步。工作可以等十分钟。", 45),
-            new CompanionStory("president-note", "给会长的便笺",
-                "我写了一张便笺，写到最后才想起，学生会的便笺要有落款。会长想把它夹在手账里，还是贴在最后一页？",
+            new CompanionStory("president-note", "给邻座的便笺",
+                "我写了一张便笺，写到最后才想起，影院的便笺要有落款。邻座想把它夹在手账里，还是贴在最后一页？",
                 "夹在手账里", "贴在最后一页",
-                "会长，今天看到哪里，我都替你记着。没做完的事，明天来得及。\n——TIARA",
-                "会长，下次翻到这里时，可以从你喜欢的那一页开始。值日室的灯，我给你留着。\n——TIARA", 75),
+                "邻座，今天看到哪里，我都替你记着。没做完的事，明天来得及。\n——栞",
+                "邻座，下次翻到这里时，可以从你喜欢的那一页开始。放映室的灯，我给你留着。\n——栞", 75),
         };
 
         public sealed class AffinityDay
@@ -75,12 +75,13 @@ namespace UkagakaBangumi
             public bool announced { get; set; }
         }
 
-        static readonly int[] RelationshipThresholds = { 0, 20, 45, 75 };
+        static readonly int[] DefaultThresholds = { 0, 20, 45, 75 };
+        int[] RelationshipThresholds {get{return Book==null?DefaultThresholds:Book.thresholds;}}
         static readonly string[] RelationshipNames = { "初识", "熟络", "默契", "信赖" };
         AffinityDay _affinityDay = new AffinityDay();
         const int RecentLimit = 12;
         const int FavoriteLimit = 50;
-        readonly List<string> _recentLines = new List<string>();
+        List<string> _recentLines = new List<string>();
         List<string> _favoriteLines = new List<string>();
         string _firstDuty = "";
         HolidayLetter _newYearLetter;
@@ -104,6 +105,64 @@ namespace UkagakaBangumi
         bool _reminderTrayOnly;
         bool _chooseDuty, _focusDuty;
 
+        enum DailyPrompt { None, Chat, Tea, Duty, Finale }
+        DailyPrompt _dailyPrompt;
+        readonly Dictionary<Line[], int> _dailyLinePositions = new Dictionary<Line[], int>();
+
+        static class DailyLines
+        {
+            public static readonly Line[] Chat =
+            {
+                new Line("邻座，我在排片表上留了个空格。今晚可以什么都不安排。", FaceIndex("think")),
+                new Line("放映室刚安静下来。窗外那阵风，比我翻书的声音还轻。", FaceIndex("normal")),
+                new Line("我在手账边上画了个杯子。……第一眼看成碗的话，也算画得像。", FaceIndex("bashful")),
+                new Line("今天的记录都在这里。邻座想多坐一会儿，这张椅子也还空着。", FaceIndex("happy")),
+            };
+            public static readonly Line[] TeaInvitations =
+            {
+                new Line("茶刚泡好，邻座。要一起喝吗？", FaceIndex("happy")),
+                new Line("我多拿了一只杯子。邻座，现在方便坐一会儿吗？", FaceIndex("bashful")),
+                new Line("水烧开了。邻座，要把手头的事先放一放吗？", FaceIndex("normal")),
+            };
+            public static readonly Line[] TeaReplies =
+            {
+                new Line("茶不烫了。邻座尝尝，我今天少放了一点茶叶。", FaceIndex("happy")),
+                new Line("杯子先捧一会儿。等手暖了，再翻下一页。", FaceIndex("normal")),
+                new Line("我也歇一口气。……水声一停，放映室还挺安静的。", FaceIndex("bashful")),
+            };
+            public static readonly Line[] DutyClosings =
+            {
+                new Line("专注结束。邻座，今天这页可以合上了。", FaceIndex("happy")),
+                new Line("时间到了。我已经把笔收好，邻座也歇一会儿吧。", FaceIndex("normal")),
+            };
+            public static readonly Line[] DutyQuietClosings =
+            {
+                new Line("专注结束。按约定，我只来告诉邻座一声时间到了。", FaceIndex("normal")),
+                new Line("时间到了。灯还亮着，邻座想坐多久都可以。", FaceIndex("happy")),
+            };
+            public static readonly Line[] DutyRestClosings =
+            {
+                new Line("专注结束。邻座，约好了要喝口水，再起来走两步。", FaceIndex("happy")),
+                new Line("铃响了。先活动一下肩膀，记录簿待会儿再合。", FaceIndex("normal")),
+            };
+            public static readonly Line[] LampDutyClosings =
+            {
+                new Line("专注结束。邻座，按交接条上的约定，放下笔一起歇几分钟吧。", FaceIndex("happy")),
+                new Line("邻座，簿子已经合上了。上次说要留几分钟休息，我记得。", FaceIndex("normal")),
+            };
+            public static readonly Line[] LampQuietDutyClosings =
+            {
+                new Line("专注结束。邻座，按交接条上的约定，安静坐几分钟吧。", FaceIndex("normal")),
+                new Line("时间到了。灯给邻座留着，我们像约好的那样安静歇一会儿。", FaceIndex("happy")),
+            };
+            public static readonly Line[] Finale =
+            {
+                new Line("片尾看完了。我帮邻座把这一部划到看过那一边。", FaceIndex("happy")),
+                new Line("这次不用留个「下回继续」的书签了。邻座，进度已经记好。", FaceIndex("think")),
+                new Line("刚才还想问邻座下次看哪一话。……原来已经到最后了。", FaceIndex("bashful")),
+            };
+        }
+
         bool BubbleReading
         {
             get { return _bubbleHost != null && _bubbleHost.Visibility == Visibility.Visible; }
@@ -117,8 +176,8 @@ namespace UkagakaBangumi
 
         bool ChatterCanSpeak
         {
-            get { return IsVisible && !_closing && !_dragging && !BubbleReading && !CompanionReading &&
-                _seq == null && !_recoverReminders && _pendingReminders.Count == 0 &&
+            get { return IsVisible && !_closing && !_dragging && _speechPrompt==null && !BubbleReading && !CompanionReading &&
+                _seq == null && !_recoverReminders && !_snoozeClaimPending && _pendingReminders.Count == 0 &&
                 _snoozeSettingsPending == 0 && _progressPending.Count == 0 && !_progressUndoPending; }
         }
 
@@ -126,17 +185,17 @@ namespace UkagakaBangumi
         {
             get
             {
-                return IsVisible && !_reminderTrayOnly && !_dragging && !CompanionReading &&
+                return IsVisible && !IsHeld && !_reminderTrayOnly && !_dragging && !CompanionReading &&
                     _snoozeSettingsPending == 0 && _progressPending.Count == 0 && !_progressUndoPending &&
                     !PanelOpen && (ContextMenu == null || !ContextMenu.IsOpen) &&
-                    (!BubbleReading || (_bubbleIsChatter && !_bubble.IsMouseOver && !_bubble.IsKeyboardFocusWithin &&
-                        _choices.Visibility != Visibility.Visible));
+                    (!BubbleReading || (!_bubble.IsMouseOver && !_bubble.IsKeyboardFocusWithin &&
+                        (_dailyPrompt == DailyPrompt.Duty || (_bubbleIsChatter && _choices.Visibility != Visibility.Visible))));
             }
         }
 
         void OfferChatter(Action speak, bool hourly = false)
         {
-            if (AmbientQuiet || !IsVisible || (hourly ? !_hourlyChatter : !_idleChatter)) return;
+            if (!IsVisible || (hourly ? !_hourlyChatter : !_idleChatter) || AmbientDialogueQuiet) return;
             long now = UnixNow();
             if (_pendingChatter != null && _pendingHour && !hourly && now < _chatterExpires && _hourlyChatter) return;
             _pendingChatter = speak;
@@ -148,7 +207,7 @@ namespace UkagakaBangumi
         void TryChatter()
         {
             if (_pendingChatter == null) return;
-            if (AmbientQuiet || !IsVisible || UnixNow() >= _chatterExpires || (_pendingHour ? !_hourlyChatter : !_idleChatter))
+            if (!IsVisible || UnixNow() >= _chatterExpires || (_pendingHour ? !_hourlyChatter : !_idleChatter) || AmbientDialogueQuiet)
             {
                 _pendingChatter = null;
                 return;
@@ -189,7 +248,7 @@ namespace UkagakaBangumi
                 ReminderQuiet(ReadReminderSettings(), UnixNow())) return;
             _newYearLetter.announced = true;
             if (!SaveState()) { _newYearLetter.announced = false; return; }
-            Notify("UkaDesk · 元旦来信", "会长，陪伴手账里有一封信。什么时候想读，什么时候来。");
+            Notify("UkaDesk · 元旦来信", PackVoice?PersonText("newLetter"):"邻座，陪伴手账里有一封信。什么时候想读，什么时候来。");
         }
 
         static List<string> ValidFavorites(List<string> lines)
@@ -236,14 +295,12 @@ namespace UkagakaBangumi
 
         void AwardTouchAffinity(int points)
         {
-            CheckCompanionImport();
             var day = AffinityToday();
             day.touch += AddAffinity(Math.Min(points, Math.Max(0, 3 - day.touch)));
         }
 
         int CompleteCompanionActivity(string kind)
         {
-            CheckCompanionImport();
             var day = AffinityToday();
             if (!string.IsNullOrEmpty(day.activity)) return 0;
             day.activity = kind;
@@ -251,23 +308,88 @@ namespace UkagakaBangumi
             return day.activity_points;
         }
 
+        readonly Dictionary<string,Line[]> _legacyPools=new Dictionary<string,Line[]>();
+        Line[] DailyPool(string key,Line[] fallback){
+            Line[] lines;
+            if(!_legacyPools.TryGetValue(key,out lines))_legacyPools[key]=lines=Pool(key)??fallback;
+            return lines;
+        }
+        Line NextDailyLine(Line[] lines)
+        {
+            int index;
+            if (!_dailyLinePositions.TryGetValue(lines, out index)) index = _rnd.Next(lines.Length);
+            _dailyLinePositions[lines] = (index + 1) % lines.Length;
+            return lines[index];
+        }
+
+        bool KeepDailyPrompt()
+        {
+            if (_dailyPrompt == DailyPrompt.None || !BubbleReading) return false;
+            if (_typer != null && _typer.IsEnabled) CompleteBubbleText();
+            return true;
+        }
+
+        void SayDailyPrompt(DailyPrompt prompt, Line line, params Choice[] choices)
+        {
+            var cue = prompt == DailyPrompt.Tea ? PortraitCue.Tea :
+                prompt == DailyPrompt.Finale ? PortraitCue.Finale :
+                prompt == DailyPrompt.Duty ? PortraitCue.Stretch :
+                line.Face == FaceIndex("think") ? PortraitCue.Think : PortraitCue.Speak;
+            SayWithChoices(line.WithCue(cue), choices);
+            _dailyPrompt = prompt;
+            ArmBubbleHide();
+        }
+
+        void ChatWithTiara()
+        {
+            if (_dailyPrompt == DailyPrompt.Chat && KeepDailyPrompt()) return;
+            int version=_roleRevision;
+            var message=new Line("",0);
+            if(PackVoice){
+                if(!ChangePage(version,delegate{message=Conversation();}))return;
+            }else{
+                if(!ReadyForRole(version))return;
+                message=NextDailyLine(DailyPool("chat",DailyLines.Chat));
+            }
+            SayDailyPrompt(DailyPrompt.Chat, message,
+                new Choice("再聊一句", ChatWithTiara), new Choice("先到这里", null));
+            ScheduleIdleTalk();
+        }
+
         void InviteToTea()
         {
-            SayWithChoices(new Line("茶泡好了，会长。想坐一会儿吗？", 1),
-                new Choice("一起喝茶", () =>
+            if (_dailyPrompt == DailyPrompt.Tea && KeepDailyPrompt()) return;
+            int version=_roleRevision;
+            if(!ReadyForRole(version))return;
+            if(PackVoice){StationVisit();return;}
+            SayDailyPrompt(DailyPrompt.Tea, NextDailyLine(DailyPool("invite",DailyLines.TeaInvitations)),
+                new Choice(Book==null?"一起喝茶":Book.options[0], () =>
                 {
-                    int gain = CompleteCompanionActivity("tea");
-                    SaveState();
+                    int gain=0;
+                    if(!ChangePage(version,delegate{gain=CompleteCompanionActivity("tea");}))return;
                     RefreshCompanion();
-                    Say(new Line("今天的记录先翻到这里。……茶刚好能喝。" +
-                        (gain > 0 ? "\n好感 +" + gain : ""), 1), true);
-                }), new Choice("晚点再喝", delegate { }));
+                    var reply = NextDailyLine(DailyPool("teaReply",DailyLines.TeaReplies));
+                    if (gain > 0) reply.Text += "\n好感 +" + gain;
+                    Say(reply.WithCue(PortraitCue.Tea), true);
+                    PlayPetGesture(PetGesture.Nod);
+                }), new Choice(Book==null?"晚点再喝":Book.options[1], () => Say(PickFrom("later",null,0,"好，杯子先搁在我这边。邻座有空再来。"),true)));
+        }
+
+        void ShowFinale(int port, string id, string name, string revision, string feedback)
+        {
+            if (!IsVisible) { Notify("UkaDesk · 观看进度", feedback); return; }
+            var line = PackVoice ? PersonaLine("finale",1) : NextDailyLine(DailyPool("finale",DailyLines.Finale));
+            line.Text = feedback + "\n" + line.Text;
+            SayDailyPrompt(DailyPrompt.Finale, line,
+                new Choice("归档", () => ArchiveCompleted(port, id, name)),
+                new Choice("撤销记录", () => UndoLast(revision)));
         }
 
         Line RelationshipGreeting(Dictionary<string, string> context)
         {
+            if(PackVoice)return StationGreeting();
             string[] lines = {
-                "{nickname}，副会长到任。今天的记录已经打开了。",
+                "{nickname}，今天的片单已经翻开了。",
                 "{nickname}，你来了。我把常用的那页翻好了。",
                 "{nickname}，今天也从上次停下的地方接着来吧。",
                 "{nickname}，你的座位留好了。我在这里。"
@@ -279,7 +401,10 @@ namespace UkagakaBangumi
                 if (choice == 1) preference = "先坐一会儿，茶还热着。";
                 if (choice == 2) preference = "今天有 {count} 部排片，我把清单放在手边了。";
             }
-            return new Line(FillCtx(lines[RelationshipStage] + preference, context), RelationshipStage > 0 ? 1 : 0);
+            if (FinishedLampChoice == 1) preference += "桌灯给邻座留着，坐下再慢慢说。";
+            var greeting=PickFrom("greet"+RelationshipStage,context,RelationshipStage>0?1:0,lines[RelationshipStage]);
+            greeting.Text+=FillCtx(preference,context);
+            return greeting;
         }
 
         static T StateValue<T>(JavaScriptSerializer serializer, Dictionary<string, object> state, string key)
@@ -297,13 +422,22 @@ namespace UkagakaBangumi
                 int step;
                 if (progress.TryGetValue(story.Id, out step) && step >= 0 && step <= 2) result[story.Id] = step;
             }
+            foreach (var pair in progress)
+                if (System.Text.RegularExpressions.Regex.IsMatch(pair.Key,@"^tiara-[a-z0-9_-]{1,60}$") && pair.Value>=0 && pair.Value<=2)
+                    result[pair.Key]=pair.Value;
             return result;
         }
 
         void LoadCompanionState(JavaScriptSerializer serializer, Dictionary<string, object> state)
         {
             _companionImport = StateValue<string>(serializer, state, "companion_import") ?? "";
-            _storyProgress = ValidStoryProgress(StateValue<Dictionary<string, int>>(serializer, state, "stories"));
+            var originalStories=StateValue<Dictionary<string,int>>(serializer,state,"stories");
+            _storyProgress=ValidStoryProgress(originalStories);
+            if(originalStories!=null&&originalStories.Count!=_storyProgress.Count){
+                _profilesReadError=true;
+                _readIssue="原始手账内存在无法确认归属的剧情。请保留原档后检查。";
+            }
+            _lastLamp = ReadLampProgress(state);
             _affinityDay = StateValue<AffinityDay>(serializer, state, "affinity_daily") ?? new AffinityDay();
             var lines = StateValue<List<string>>(serializer, state, "recent_lines");
             if (lines != null)
@@ -322,15 +456,18 @@ namespace UkagakaBangumi
             _favoriteLines = ValidFavorites(StateValue<List<string>>(serializer, state, "favorite_lines"));
             _firstDuty = CompanionDate(StateValue<string>(serializer, state, "first_duty"));
             _newYearLetter = ValidHolidayLetter(StateValue<HolidayLetter>(serializer, state, "new_year_letter"));
+            if (state.ContainsKey("auto_poses")) _autoPoses = StateValue<bool>(serializer, state, "auto_poses");
+            if (state.ContainsKey("rest_poses")) _restPoses = StateValue<bool>(serializer, state, "rest_poses");
             if (state.ContainsKey("idle_chatter")) _idleChatter = StateValue<bool>(serializer, state, "idle_chatter");
             if (state.ContainsKey("hourly_chatter")) _hourlyChatter = StateValue<bool>(serializer, state, "hourly_chatter");
             _bubbleTimeIndex = Math.Max(0, Math.Min(3, StateValue<int>(serializer, state, "bubble_time")));
             _reduceMotion = StateValue<bool>(serializer, state, "reduce_motion");
         }
 
+        bool _applyingImport;
         void CheckCompanionImport()
         {
-            if (_selfTest || _closing || _appearanceSavePending) return;
+            if (_selfTest || _closing || _appearanceSavePending || _applyingImport) return;
             string data = Path.Combine(_root, "data");
             string file = Path.Combine(data, "companion-import.json");
             string journal = Path.Combine(data, ".migration-pending.json");
@@ -338,7 +475,7 @@ namespace UkagakaBangumi
             {
                 var stamp = File.GetLastWriteTimeUtc(file);
                 if (stamp == _companionImportStamp || !File.Exists(file) || File.Exists(journal)) return;
-                var serializer = new JavaScriptSerializer();
+                var serializer = new JavaScriptSerializer{MaxJsonLength=16*1024*1024};
                 Dictionary<string, object> envelope;
                 using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var reader = new StreamReader(stream, Encoding.UTF8))
@@ -349,49 +486,158 @@ namespace UkagakaBangumi
                 Guid key;
                 var memory = StateValue<Dictionary<string, object>>(serializer, envelope, "companion");
                 var desktop = StateValue<Dictionary<string, object>>(serializer, envelope, "desktop");
-                if (!Guid.TryParseExact(id, "N", out key) || (memory == null && desktop == null)) return;
-                if (memory != null)
-                {
-                    string first = StateValue<string>(serializer, memory, "first_seen");
-                    DateTime meeting;
-                    if (DateTime.TryParseExact(first, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out meeting))
-                    {
-                        SetU("first_seen", first);
-                        int days = (DateTime.Now.Date - meeting).Days + 1;
-                        foreach (int mark in new[] { 7, 30, 100, 200, 365 }) SetU("milestone_" + mark, days >= mark ? "1" : "0");
+                var pages=StateValue<Dictionary<string,Dictionary<string,object>>>(serializer,envelope,"companion_profiles");
+                if(!Guid.TryParseExact(id,"N",out key) || (memory==null && desktop==null && pages==null) || _profilesReadError)return;
+                _people[_who]=SnapshotRole();
+                var before=serializer.Deserialize<Dictionary<string,MemoryPage>>(serializer.Serialize(_people));
+                var original=_people[OriginalId];
+                var incoming=new Dictionary<string,MemoryPage>();
+                if(memory!=null || (desktop!=null && desktop.ContainsKey("favorites"))){
+                    // A backup with no character identity predates separate companions.
+                    var t=serializer.Deserialize<MemoryPage>(serializer.Serialize(original));
+                    if(memory!=null){
+                        string first=StateValue<string>(serializer,memory,"first_seen");
+                        DateTime meeting;
+                        if(DateTime.TryParseExact(first,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out meeting)){
+                            t.vars["first_seen"]=first;
+                            int days=(DateTime.Now.Date-meeting).Days+1;
+                            foreach(int mark in new[]{7,30,100,200,365})t.vars["milestone_"+mark]=days>=mark?"1":"0";
+                        }
+                        var counters=StateValue<Dictionary<string,string>>(serializer,memory,"counters");
+                        if(counters!=null){
+                            foreach(var field in new[]{"nade_today","nade_total","poke_today","poke_total","hug_total","chat_count","ritual_total","nosebleed_total"}){
+                                string value;int amount;
+                                if(counters.TryGetValue(field,out value)&&Int32.TryParse(value,out amount)&&amount>=0&&amount<=999999999)
+                                    t.vars[field]=amount.ToString(CultureInfo.InvariantCulture);
+                            }
+                            string date;
+                            if(counters.TryGetValue("v_date",out date) && !String.IsNullOrEmpty(CompanionDate(date)))t.vars["v_date"]=date;
+                        }
+                        if(memory.ContainsKey("affinity"))
+                            t.vars["affinity"]=Math.Max(0,Math.Min(100,StateValue<int>(serializer,memory,"affinity"))).ToString(CultureInfo.InvariantCulture);
+                        t.stories=ValidStoryProgress(StateValue<Dictionary<string,int>>(serializer,memory,"stories"));
+                        var lamp=ReadLampProgress(memory);
+                        if(lamp!=null)t.last_lamp=lamp;
+                        t.affinity_daily=StateValue<AffinityDay>(serializer,memory,"affinity_daily")??new AffinityDay();
+                        if(memory.ContainsKey("first_duty"))t.first_duty=CompanionDate(StateValue<string>(serializer,memory,"first_duty"));
+                        if(memory.ContainsKey("new_year_letter"))t.new_year_letter=ValidHolidayLetter(StateValue<HolidayLetter>(serializer,memory,"new_year_letter"));
                     }
-                    if (memory.ContainsKey("affinity"))
-                        SetU("affinity", Math.Max(0, Math.Min(100, StateValue<int>(serializer, memory, "affinity"))).ToString(CultureInfo.InvariantCulture));
-                    _storyProgress = ValidStoryProgress(StateValue<Dictionary<string, int>>(serializer, memory, "stories"));
-                    _affinityDay = StateValue<AffinityDay>(serializer, memory, "affinity_daily") ?? new AffinityDay();
-                    if (memory.ContainsKey("first_duty"))
-                        _firstDuty = CompanionDate(StateValue<string>(serializer, memory, "first_duty"));
-                    if (memory.ContainsKey("new_year_letter"))
-                        _newYearLetter = ValidHolidayLetter(StateValue<HolidayLetter>(serializer, memory, "new_year_letter"));
+                    if(desktop!=null && desktop.ContainsKey("favorites"))t.favorite_lines=ValidFavorites(StateValue<List<string>>(serializer,desktop,"favorites"));
+                    incoming.Add(OriginalId,t);
                 }
-                if (desktop != null)
-                {
-                    if (desktop.ContainsKey("favorites"))
-                        _favoriteLines = ValidFavorites(StateValue<List<string>>(serializer, desktop, "favorites"));
-                    ApplyDesktopImport(serializer, desktop);
+                if(pages!=null)foreach(var pair in pages){
+                    if(pair.Key==OriginalId || !ValidRoleId(pair.Key))throw new InvalidDataException("profile id");
+                    var page=serializer.ConvertToType<MemoryPage>(pair.Value);
+                    MemoryPage prior;
+                    if(_people.TryGetValue(pair.Key,out prior)){
+                        if(!pair.Value.ContainsKey("favorite_lines"))page.favorite_lines=prior.favorite_lines;
+                        if(!pair.Value.ContainsKey("recent_lines"))page.recent_lines=prior.recent_lines;
+                    }
+                    ValidatePage(pair.Key,page);
+                    incoming.Add(pair.Key,page);
                 }
-                string previousImport = _companionImport;
-                _companionImport = id;
-                if (!SaveState()) { _companionImport = previousImport; return; }
-                _companionImportStamp = stamp;
+                // An import can change the active role as well as the notebook.
+                // Keep a deep copy of every page and commit the whole desktop once.
+                string previousImport=_companionImport, who=_who, previousSkin=_previousShellName,previousParked=_parkedShell;
+                var look=CurrentAppearance();
+                var notesBefore=_notes;
+                bool lips=_mouthEnabled,voice=_autoVoice,muted=_speechMuted;
+                int speed=_speechRate;
+                bool idle=_idleChatter,hourly=_hourlyChatter,automatic=_autoPoses,rest=_restPoses;
+                double oldScale=_scale,oldLeft=Left,oldTop=Top;
+                bool committed=false;
+                _applyingImport=true;
+                try {
+                    foreach(var pair in incoming)_people[pair.Key]=pair.Value;
+                    if(incoming.ContainsKey(_who)){
+                        if(_bubbleHost!=null)LeaveRole();
+                        BindRole(_who);
+                        if(_bubbleHost!=null){LoadTalks();BuildLines();_linesReady=true;}
+                    }
+                    if(desktop!=null)ApplyDesktopImport(serializer,desktop);
+                    // During construction the controls do not exist yet, so LoadShell
+                    // has not had the opportunity to bind the imported role.
+                    if(_bubbleSkin==null && RoleId(_shellName)!=_who){
+                        _people[_who]=SnapshotRole();
+                        BindRole(RoleId(_shellName));
+                    }
+                    _companionImport=id;
+                    committed=CommitState();
+                } finally {
+                    try {
+                        if(!committed){
+                            _roleRevision++; // invalidate deferred greetings for the failed role
+                            _companionImport=previousImport;
+                            _people.Clear();
+                            foreach(var pair in before)_people[pair.Key]=pair.Value;
+                            _notes=notesBefore;
+                            _mouthEnabled=lips;_autoVoice=voice;_speechMuted=muted;_speechRate=speed;
+                            _idleChatter=idle;_hourlyChatter=hourly;_autoPoses=automatic;_restPoses=rest;
+                            _shellName=look.Shell;_parkedShell=previousParked;
+                            BindRole(who);
+                            SetAppearanceOptions(look,previousSkin);
+                            if(_bubbleSkin==null){ _scale=oldScale;_requestedScale=look.Scale; }
+                            else {
+                                if(!_scaleFromEnv)ApplyScale(look.Scale,false,false);
+                                LoadTalks();BuildLines();_linesReady=true;
+                                LoadShell();
+                                if(!_bubbleIsReminder)_bubbleHeading.Text=SpeakerName;
+                                if(_bubbleScroll!=null)System.Windows.Automation.AutomationProperties.SetName(_bubbleScroll,SpeakerName+" 台词");
+                                ApplyBubbleTheme();
+                                if(!Double.IsNaN(oldLeft))Left=oldLeft;
+                                if(!Double.IsNaN(oldTop))Top=oldTop;
+                                RefreshNotes();RefreshCompanion();RefreshFocus();
+                            }
+                            Log("companion import not saved, previous profile retained");
+                        }
+                    } finally {_applyingImport=false;}
+                }
+                AnnounceBinding();
+                if(!committed)return;
+                _companionImportStamp=stamp;
                 RefreshCompanion();
                 Log("companion import applied");
             }
             catch (Exception ex) { Log("companion import: " + ex.Message); }
         }
 
-        void RememberLine(string text)
+        static string NotebookText(string text)
         {
-            if (text.Length > 320) text = text.Substring(0, char.IsHighSurrogate(text[318]) ? 318 : 319) + "…";
-            if (_recentLines.Count > 0 && _recentLines[_recentLines.Count - 1] == text) return;
+            if(String.IsNullOrEmpty(text) || text.Length<=320)return text;
+            int take=0;
+            foreach(int boundary in StringInfo.ParseCombiningCharacters(text)){
+                if(boundary>319)break;
+                take=boundary;
+            }
+            return text.Substring(0,take)+"…";
+        }
+        bool AppendRecentLine(string text)
+        {
+            text=NotebookText(text);
+            if (_recentLines.Count > 0 && _recentLines[_recentLines.Count - 1] == text) return false;
             if (_recentLines.Count >= RecentLimit) _recentLines.RemoveAt(0);
             _recentLines.Add(text);
-            SaveState();
+            return true;
+        }
+        // Only called inside ChangePage on a cloned page. The interaction and
+        // its exact, resolved reply commit or roll back together. No playback
+        // is started until the atomic replace has succeeded.
+        Line StagePackReply(Line reply)
+        {
+            if(!_stagingPage)throw new InvalidOperationException("Expected a draft page");
+            reply.Text=Fill(reply.Text??"");
+            if(reply.Text.Length==0)reply.Text="……";
+            reply.Recorded=true;
+            AppendRecentLine(reply.Text);
+            return reply;
+        }
+        void RememberLine(string text)
+        {
+            if(!_selfTest && (_profilesReadError || !_profilesBound || _stagingPage || _applyingImport || HasWaitingImport())){
+                MemoryWarning("手账处于保护状态，最近台词未更新。");return;
+            }
+            if(!AppendRecentLine(text))return;
+            if(!_selfTest)QueueRecentLines();
             if (_companionTab == 1) RefreshCompanion();
         }
 
@@ -445,7 +691,7 @@ namespace UkagakaBangumi
                 _companionWindow = UtilityWindow("UkaDesk · 陪伴手账", out _companionContent);
                 _companionWindow.Closed += delegate
                 {
-                    StopCompanionSpeech("已停止朗读。");
+                    if(!_speechIsBubble)StopCompanionSpeech("已停止朗读。");
                     _companionWindow = null;
                     _companionContent = null;
                     _companionTab = 0;
@@ -466,10 +712,26 @@ namespace UkagakaBangumi
             return option;
         }
 
+        void AddStoryIllustration(Panel panel, string key, string title)
+        {
+            string path = Path.Combine(_root, "assets", "stories", key + ".png");
+            if (!File.Exists(path)) return;
+            try
+            {
+                var portrait = new Image { Source = LocalBitmap(path), Height = key == "president-note" ? 294 : 222,
+                    Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 0, 0, 10) };
+                AutomationProperties.SetAutomationId(portrait, key + "-art");
+                AutomationProperties.SetName(portrait, title + " · 剧情插画");
+                panel.Children.Add(portrait);
+            }
+            catch (Exception ex) { Log("note illustration: " + ex.Message); }
+        }
+
         void RefreshCompanion()
         {
             var panel = _companionContent;
             if (panel == null) return;
+            if(_companionWindow!=null)_companionWindow.Title="UkaDesk · "+SpeakerName+"的陪伴手账";
             panel.Children.Clear();
             var tabs = new WrapPanel();
             panel.Children.Add(tabs);
@@ -480,6 +742,13 @@ namespace UkagakaBangumi
             UtilityButton(tabs, _newYearLetter != null && !_newYearLetter.read ? "来信（未读）" : "来信",
                 "companion-letter", () => OpenCompanionTab(4));
             UtilityButton(tabs, "偏好", "companion-preferences", () => OpenCompanionTab(3));
+            if(_profilesReadError)ProtectedArchiveControls(panel);
+            if(_memoryNotice.Length>0){
+                var warning=ScheduleText(_memoryNotice,12,Tint("#963D40"));
+                warning.TextWrapping=TextWrapping.Wrap;
+                AutomationProperties.SetAutomationId(warning,"companion-save-warning");
+                panel.Children.Add(warning);
+            }
             if (_companionTab == 5)
             {
                 ShowCompanionReport(panel);
@@ -495,7 +764,16 @@ namespace UkagakaBangumi
                 UtilityText(panel, "陪伴偏好", true);
                 CompanionOption(panel, "启动问候和闲聊", "companion-idle-chatter", _idleChatter, value => { _idleChatter = value; SaveState(); });
                 CompanionOption(panel, "整点报时", "companion-hourly-chatter", _hourlyChatter, value => { _hourlyChatter = value; SaveState(); });
-                UtilityText(panel, "专注和临时安静时，桌宠暂停闲聊与报时。");
+                CompanionOption(panel, LiveRole?"按台词和互动自动播放表情与动作":"互动时临时换姿势", "companion-auto-poses", _autoPoses,
+                    value => {
+                        _autoPoses=value;
+                        if(!value && HasPlayer && !_localPaused)_desktopMovie.Command("play:Idle:0");
+                        ResetPortraitMotion();SaveState();
+                    });
+                CompanionOption(panel, (PackVoice||LiveRole)?"空闲时允许休息":"默认姿势下自动阅读与休息", "companion-rest-poses", _restPoses,
+                    value => { _restPoses = value; ResetPortraitMotion(); SaveState(); });
+                UtilityText(panel, LiveRole?"选择「换装与显示」可调整动态立绘的帧率和鼠标跟随。专注和临时安静时暂停闲聊与报时。":"当前使用静态或分层立绘。专注和临时安静时暂停闲聊与报时。");
+                if(LiveRole)VoiceOptions(panel);
                 CompanionSpeechOptions(panel);
                 return;
             }
@@ -519,11 +797,13 @@ namespace UkagakaBangumi
                         try { Clipboard.SetText(line); status.Text = "已复制台词。"; }
                         catch (System.Runtime.InteropServices.ExternalException) { status.Text = "剪贴板忙，请稍候重试。"; }
                     });
+                    int generation=_roleRevision;
+                    UtilityButton(actions,"重播","companion-replay-"+i,()=>ReplayNotebookLine(line,generation,status));
                     UtilityButton(actions, "朗读", "companion-speech-" + i, () => ReadCompanionLine(line, status));
                     bool saved = _favoriteLines.Contains(line);
                     var toggle = UtilityButton(actions, saved ? "取消收藏" : "收藏", "companion-favorite-" + i, () =>
                     {
-                        if (ToggleCompanionFavorite(line, status)) RefreshCompanion();
+                        if(generation==_roleRevision && ToggleCompanionFavorite(line,status))RefreshCompanion();
                     });
                     toggle.IsEnabled = saved || _favoriteLines.Count < FavoriteLimit;
                 }
@@ -531,18 +811,20 @@ namespace UkagakaBangumi
             }
             if (_openStory == null)
             {
-                UtilityText(panel, "陪伴手账", true);
+                UtilityText(panel, SpeakerName+" · 陪伴手账", true);
+                if(Book!=null)UtilityText(panel,Book.description);
                 UtilityText(panel, "首次见面 " + UV("first_seen", "—") + "　·　好感 " + UI("affinity") + " / 100");
                 int stage = RelationshipStage;
-                UtilityText(panel, "关系 · " + RelationshipNames[stage] + (stage + 1 < RelationshipNames.Length ?
-                    "　距「" + RelationshipNames[stage + 1] + "」还差 " + (RelationshipThresholds[stage + 1] - UI("affinity")) + " 点" : "　已达最高阶段"));
+                var relations=Book!=null ? Book.levels : RelationshipNames;
+                UtilityText(panel, "关系 · " + relations[stage] + (stage + 1 < relations.Length ?
+                    "　距「" + relations[stage + 1] + "」还差 " + (RelationshipThresholds[stage + 1] - UI("affinity")) + " 点" : "　已达最高阶段"));
                 var today = AffinityToday();
                 UtilityText(panel, "今日好感 · 摸头与拥抱 +" + today.touch + " / 3　陪伴 +" + today.activity_points + " / 2　剧情 +" + today.story);
-                if (!string.IsNullOrEmpty(today.activity)) UtilityText(panel, "今日陪伴 · 已完成" + (today.activity == "tea" ? "喝茶" : "值日"));
+                if (!string.IsNullOrEmpty(today.activity)) UtilityText(panel, "今日陪伴 · 已完成" + (today.activity == "tea" ? (PackVoice?VisitLabel:"喝茶") : (PackVoice?SharedTimer:"专注")));
                 var actions = new WrapPanel();
                 panel.Children.Add(actions);
-                UtilityButton(actions, "喝杯茶", "companion-tea", InviteToTea);
-                UtilityButton(actions, "一起值日", "companion-duty", () => OpenFocus(true));
+                UtilityButton(actions, VisitLabel, "companion-tea", InviteToTea);
+                UtilityButton(actions, SharedTimer, "companion-duty", () => OpenFocus(true));
                 UtilityButton(actions, "对白试演", "companion-dialogue", OpenDialoguePrototype);
                 DateTime meeting;
                 if (DateTime.TryParseExact(UV("first_seen", ""), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out meeting))
@@ -550,24 +832,22 @@ namespace UkagakaBangumi
                     int days = (DateTime.Today - meeting).Days + 1;
                     if (days > 0) UtilityText(panel, "今天是一起度过的第 " + days + " 天");
                 }
-                string watched = FirstCompletedEntry();
+                if(PackVoice && (UI("ritual")==1||UI("ritual")==2))
+                    UtilityText(panel,"上次约定 · "+Book.options[UI("ritual")-1]+"　"+UV("ritual_date",""));
+                string watched = Station?null:FirstCompletedEntry();
                 if (watched != null) UtilityText(panel, watched);
-                if (_firstDuty.Length > 0) UtilityText(panel, "第一次一起值日 · " + _firstDuty);
-                foreach (var story in Stories)
+                if (_firstDuty.Length > 0) UtilityText(panel, "第一次"+SharedTimer+" · " + _firstDuty);
+                string lampStatus = _lastLamp == null ? "未读" : FinishedLampChoice == 0 ? "继续阅读" : "回看";
+                UtilityButton(panel, EpisodeTitle + "　·　" + lampStatus, "last-lamp", OpenLampStory);
+                foreach (var story in ActiveStories)
                 {
                     int step;
                     bool started = _storyProgress.TryGetValue(story.Id, out step);
                     bool unlocked = started || UI("affinity") >= story.RequiredAffinity;
                     string status = !unlocked ? "好感 " + story.RequiredAffinity + " 解锁" : !started ? "未读" : step == 0 ? "继续" : "回看";
                     var item = story;
-                    UtilityButton(panel, story.Title + "　·　" + status, story.Id, () =>
-                    {
-                        CheckCompanionImport();
-                        if (!_storyProgress.ContainsKey(item.Id) && UI("affinity") < item.RequiredAffinity) return;
-                        _openStory = item;
-                        if (!_storyProgress.ContainsKey(item.Id)) { _storyProgress[item.Id] = 0; SaveState(); }
-                        RefreshCompanion();
-                    }).IsEnabled = unlocked;
+                    int ownerRevision=_roleRevision;
+                    UtilityButton(panel, story.Title + "　·　" + status, story.Id, () => OpenShort(item,ownerRevision)).IsEnabled = unlocked;
                 }
                 return;
             }
@@ -575,33 +855,43 @@ namespace UkagakaBangumi
             int progress;
             _storyProgress.TryGetValue(current.Id, out progress);
             UtilityText(panel, current.Title, true);
+            if (!PackVoice && current.RequiredAffinity > 0) AddStoryIllustration(panel, current.Id, current.Title);
             UtilityText(panel, current.Opening);
             if (progress > 0)
             {
                 UtilityText(panel, "你的选择 · " + (progress == 1 ? current.First : current.Second));
-                if (current.Id == "president-note") UtilityText(panel, "来自 TIARA 的便笺", true);
+                if (current.Id == "president-note") UtilityText(panel, SpeakerName+"的便笺", true);
                 UtilityText(panel, progress == 1 ? current.FirstEnding : current.SecondEnding);
             }
             else
             {
                 var choices = new WrapPanel();
                 panel.Children.Add(choices);
-                UtilityButton(choices, current.First, "story-choice-one", () => FinishStory(current, 1));
-                UtilityButton(choices, current.Second, "story-choice-two", () => FinishStory(current, 2));
+                int binding=_roleRevision;
+                UtilityButton(choices, current.First, "story-choice-one", () => { if(binding==_roleRevision && current==_openStory)FinishStory(current,1); });
+                UtilityButton(choices, current.Second, "story-choice-two", () => { if(binding==_roleRevision && current==_openStory)FinishStory(current,2); });
             }
         }
 
         bool ToggleCompanionFavorite(string text, TextBlock status)
         {
+            if(!ReadyForRole(_roleRevision)){status.Text=_memoryNotice;return false;}
             var previous = new List<string>(_favoriteLines);
             if (!_favoriteLines.Remove(text))
             {
                 if (_favoriteLines.Count >= FavoriteLimit) { status.Text = "收藏已满。"; return false; }
                 _favoriteLines.Add(text);
             }
-            if (SaveState()) return true;
-            _favoriteLines = previous;
-            status.Text = "暂时无法保存，请稍候重试。";
+            if(SaveState()){
+                LineNotice(null);
+                UpdateLineTools();
+                return true;
+            }
+            // SnapshotRole and the bound page share the list. Restore its contents
+            // in place if writing state.json failed, including during migration.
+            _favoriteLines.Clear();_favoriteLines.AddRange(previous);
+            UpdateLineTools();
+            status.Text = _profilesReadError?"手账只读，暂时不能修改收藏。":"暂时无法保存，请稍候重试。";
             return false;
         }
 
@@ -729,20 +1019,27 @@ namespace UkagakaBangumi
                 panel.Children.Add(status);
                 return;
             }
-            UtilityText(panel, "会长，新年好。");
+            if(Book!=null){
+                foreach(var paragraph in Book.letter)UtilityText(panel,paragraph);
+                UtilityText(panel,SpeakerName);
+                return;
+            }
+            UtilityText(panel, "新年好。");
             UtilityText(panel, "我翻到去年的记录簿，发现有几格还是空的。本来想顺手填上，想了想，又把笔放回去了。那几天也许只是想休息。这样也很好。");
             UtilityText(panel, "今年的第一页，我给你留了一整行。想追什么，什么时候看，都等你自己写。今天先喝杯茶吧，水刚烧开。");
-            UtilityText(panel, "TIARA");
+            UtilityText(panel, SpeakerName);
         }
 
         void FinishStory(CompanionStory story, int choice)
         {
-            CheckCompanionImport();
+            int revision=_roleRevision;
+            if((choice!=1 && choice!=2)||!ReadyForRole(revision)||!CurrentStory(story))return;
             int step;
             if (!_storyProgress.TryGetValue(story.Id, out step) || step != 0) return;
-            _storyProgress[story.Id] = choice;
-            if (story.RequiredAffinity > 0) AffinityToday().story += AddAffinity(3);
-            SaveState();
+            if(!ChangePage(revision,delegate{
+                _storyProgress[story.Id]=choice;
+                if(story.RequiredAffinity>0)AffinityToday().story+=AddAffinity(3);
+            }))return;
             RefreshCompanion();
         }
 
@@ -784,6 +1081,7 @@ namespace UkagakaBangumi
 
         bool FocusActive { get { return _focusUntil > 0 || _focusPausedSeconds > 0; } }
         bool AmbientQuiet { get { return FocusActive || _quietUntil > UnixNow(); } }
+        bool AmbientDialogueQuiet { get { return AmbientQuiet || ReminderQuiet(ReadReminderSettings(), UnixNow()); } }
 
         void OpenFocus(bool duty = false)
         {
@@ -804,6 +1102,7 @@ namespace UkagakaBangumi
             {
                 CancelSequence();
                 DismissBubble();
+                EndDrowsy();
                 StopCompanionSpeech("已停止朗读，进入专注或临时安静。");
             }
             SaveState();
@@ -812,9 +1111,10 @@ namespace UkagakaBangumi
 
         void StartFocus(int minutes)
         {
-            if (FocusActive) return;
+            if (FocusActive || !ReadyForRole(_roleRevision)) return;
             _focusMinutes = minutes;
             _focusDuty = _chooseDuty;
+            _focusOwner = _who;
             _focusUntil = UnixNow() + minutes * 60;
             FocusChanged();
         }
@@ -841,7 +1141,7 @@ namespace UkagakaBangumi
             var panel = _focusContent;
             if (panel == null) return;
             panel.Children.Clear();
-            UtilityText(panel, (FocusActive ? _focusDuty : _chooseDuty) ? "一起值日" : "专注与安静", true);
+            UtilityText(panel, (FocusActive ? _focusDuty : _chooseDuty) ? (FocusActive && _focusOwner!=_who ? "与 "+RoleName(_focusOwner)+" 的专注" : SharedTimer) : "专注与安静", true);
             _focusStatus = ScheduleText("", 20, ScheduleInk, true);
             _focusStatus.Margin = new Thickness(0, 0, 0, 10);
             AutomationProperties.SetAutomationId(_focusStatus, "focus-status");
@@ -862,7 +1162,7 @@ namespace UkagakaBangumi
             }
             else
             {
-                UtilityButton(buttons, (_chooseDuty ? "值日 " : "开始 ") + _focusMinutes + " 分钟", "focus-last-duration", () => StartFocus(_focusMinutes));
+                UtilityButton(buttons, (_chooseDuty ? SharedTimer+" " : "开始 ") + _focusMinutes + " 分钟", "focus-last-duration", () => StartFocus(_focusMinutes));
                 var minutes = new TextBox { Text = _focusMinutes.ToString(CultureInfo.InvariantCulture),
                     Width = 55, Margin = new Thickness(0, 0, 6, 6), VerticalContentAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetName(minutes, "自订分钟数");
@@ -924,30 +1224,41 @@ namespace UkagakaBangumi
             bool quietExpired = _quietUntil > 0 && _quietUntil <= now;
             if (!finished && !quietExpired) { UpdateFocusLabel(); return; }
             bool duty = finished && _focusDuty;
-            if (finished)
-            {
-                _focusUntil = 0;
-                _focusDuty = false;
-            }
-            if (quietExpired) _quietUntil = 0;
-            if (duty && _firstDuty.Length == 0) _firstDuty = AffinityDate();
-            int gain = duty ? CompleteCompanionActivity("duty") : 0;
-            SaveState();
+            int gain;
+            if(!StoreFocusEnd(finished,quietExpired,out gain))return;
             RefreshFocus();
             if (duty) RefreshCompanion();
-            if (finished)
+            if (duty)
             {
-                string text = "时间到了。会长，先松一口气吧。";
-                int choice;
-                if (duty && _storyProgress.TryGetValue("after-duty", out choice))
-                {
-                    if (choice == 1) text = "时间到了。剩下的，等会长准备好再说。";
-                    if (choice == 2) text = "值日结束。会长，喝口水，起来走两步吧。";
-                }
-                if (gain > 0) text += "\n好感 +" + gain;
-                if (!AmbientQuiet && !_reminderTrayOnly && ChatterCanSpeak) Say(new Line(text, 1), true);
-                else Notify(duty ? "UkaDesk · 值日结束" : "UkaDesk · 专注结束", text);
+                if(_focusOwner==_who)ShowDutyClosing(gain);
+                else if(!AmbientDialogueQuiet)Notify("UkaDesk · 专注结束","已记在 "+RoleName(_focusOwner)+"的陪伴手账里。");
             }
+            else if (finished)
+            {
+                var line = Book!=null ? PersonaLine("focusDone",1) : new Line("时间到了。邻座，先松一口气吧。",1);
+                if (!AmbientQuiet && !_reminderTrayOnly && ChatterCanSpeak) Say(line.WithCue(PortraitCue.Stretch),true);
+                else Notify("UkaDesk · 专注结束",Fill(line.Text));
+            }
+        }
+
+        void ShowDutyClosing(int gain)
+        {
+            if (AmbientDialogueQuiet) return;
+            if(PackVoice){StationFocusClosing(gain);return;}
+            int preference;
+            _storyProgress.TryGetValue("after-duty", out preference);
+            var lines = preference == 1 ? DailyPool("dutyQuiet",DailyLines.DutyQuietClosings) : preference == 2 ? DailyPool("dutyRest",DailyLines.DutyRestClosings) : DailyPool("dutyDone",DailyLines.DutyClosings);
+            if (FinishedLampChoice == 2) lines = preference == 1 ? DailyPool("lampQuiet",DailyLines.LampQuietDutyClosings) : DailyPool("lampDuty",DailyLines.LampDutyClosings);
+            var line = NextDailyLine(lines);
+            if (gain > 0) line.Text += "\n好感 +" + gain;
+            if (_reminderTrayOnly || !ChatterCanSpeak)
+            {
+                Notify("UkaDesk · 专注结束", line.Text);
+                return;
+            }
+            SayDailyPrompt(DailyPrompt.Duty, line,
+                new Choice("收好记录", () => { ChangeCue(PortraitCue.Noted); PlayPetGesture(PetGesture.Nod); }),
+                new Choice("歇一会儿", () => Say(new Line("好。我把灯留着，邻座慢慢来。", FaceIndex("happy")), true)));
         }
     }
 }

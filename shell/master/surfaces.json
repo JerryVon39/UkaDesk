@@ -1,64 +1,50 @@
 {
   "size": {
-    "w": 384,
-    "h": 576
+    "w": 1075,
+    "h": 1400
   },
   "slots": [
     {
       "face": "normal",
       "idx": 0,
       "file": "surface0.png",
-      "bytes": 160148,
-      "source": "00_default.png"
+      "bytes": 656269
     },
     {
       "face": "happy",
       "idx": 1,
       "file": "surface1.png",
-      "bytes": 154257,
-      "source": "01_closed_eye_smile.png"
+      "bytes": 653374
     },
     {
       "face": "sad",
       "idx": 2,
       "file": "surface2.png",
-      "bytes": 159578,
-      "source": "04_displeased.png"
+      "bytes": 656057
     },
     {
       "face": "surprise",
       "idx": 3,
       "file": "surface3.png",
-      "bytes": 156876,
-      "source": "03_surprised.png"
+      "bytes": 658518
     },
     {
       "face": "sleepy",
       "idx": 4,
       "file": "surface4.png",
-      "bytes": 155310,
-      "source": "05_sleepy.png"
+      "bytes": 646998
     },
     {
       "face": "think",
       "idx": 5,
       "file": "surface5.png",
-      "bytes": 156795,
-      "source": "06_thinking.png"
+      "bytes": 657596
     },
     {
       "face": "bashful",
       "idx": 6,
       "file": "surface6.png",
-      "bytes": 156277,
-      "source": "07_bashful.png"
-    },
-    {
-      "face": "talk",
-      "idx": -1,
-      "file": "talk.png",
-      "bytes": 158187,
-      "source": "02_talking.png"
+      "bytes": 662927
     }
   ]
 }

@@ -1,0 +1,41 @@
+{
+  "primary": "master",
+  "skins": [
+    {
+      "key": "master",
+      "label": "自动构图",
+      "art": "art/full",
+      "automatic": {
+        "full": "tiara-a",
+        "half": "tiara-c",
+        "threshold": 0.7
+      }
+    },
+    {
+      "key": "tiara-a",
+      "label": "全身",
+      "art": "art/full",
+      "framing": "full",
+      "portraitParameter": "ParamPortrait",
+      "top": 0.01,
+      "bottom": 0.99,
+      "renderer": "shiori"
+    },
+    {
+      "key": "tiara-c",
+      "label": "半身",
+      "art": "art/half",
+      "framing": "half",
+      "portraitParameter": "ParamPortrait",
+      "top": 0.012,
+      "bottom": 0.626,
+      "renderer": "shiori"
+    },
+    {
+      "key": "tiara2",
+      "label": "静态全身",
+      "art": "art/full",
+      "framing": "full"
+    }
+  ]
+}

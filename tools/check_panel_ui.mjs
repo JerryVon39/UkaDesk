@@ -295,7 +295,14 @@ async function main() {
   await waitFor(() => evaluate(`document.querySelector('#seasonBody .fbar')?.textContent.startsWith('${todayQuarter} ')`), '浏览器前进恢复本季');
   await send('Page.navigate', { url: origin + '/?tab=season&q=2019Q1' });
   await waitFor(() => evaluate("document.querySelector('#seasonBody .fbar')?.textContent.startsWith('2019Q1 ')"), '季度直达链接');
-  await send('Page.reload');
+  // 刷新前后标题、季度相同。等新文档加载后再查 DOM，避免旧表提前满足检查。
+  let reloaded = false;
+  const onReload = ev => { if (JSON.parse(ev.data).method === 'Page.loadEventFired') reloaded = true; };
+  sock.addEventListener('message', onReload);
+  try {
+    await send('Page.reload');
+    await waitFor(() => reloaded, '季度直达页刷新完成');
+  } finally { sock.removeEventListener('message', onReload); }
   await waitFor(() => evaluate("document.querySelector('#seasonBody .fbar')?.textContent.startsWith('2019Q1 ')"), '刷新保持历史季度');
   await evaluate("document.querySelector('#seasonCurrent').click()");
   await waitFor(() => evaluate(`document.querySelector('#seasonBody .fbar')?.textContent.startsWith('${todayQuarter} ')`), '回到本季');
@@ -643,7 +650,8 @@ async function main() {
     document.querySelector('#libraryFilter').value === 'catchup_list' &&
     document.querySelector('#view .library-row').textContent === ${JSON.stringify(beforeSearch)}`);
   await evaluate("document.querySelector('.tab[data-tab=season]').click()");
-  const seasonCount = await rows();
+  // 上次输入清空后，季度数据可能仍在异步加载，不能拿空表作比较基准。
+  const seasonCount = await waitFor(rows, '搜索前本季表加载完成');
   await useSearch('离线样例无结果');
   const seasonPreserved = await evaluate(`document.querySelector('#view').hidden &&
     document.querySelector('#globalSearch [role=status]').textContent.includes('0') &&
@@ -837,13 +845,31 @@ async function main() {
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setEmulatedMedia', { features: [] });
   await send('Page.bringToFront');
-  await send('Runtime.evaluate', {
-    expression: "document.querySelector('#boardFullscreen').click()", userGesture: true,
-  });
-  await waitFor(() => evaluate("document.querySelector('#boardFullscreen').getAttribute('aria-pressed') === 'true'"), '看板进入全屏');
+  // Wait for restored viewport geometry; requestFullscreen requires user activation.
+  await waitFor(() => evaluate(`(() => {
+    const button = document.querySelector('#boardFullscreen');
+    if (!button || button.hidden || button.disabled || !document.hasFocus() || innerWidth <= 420) return false;
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  })()`), '全屏按钮可用');
+  await evaluate('new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  const fullscreen = await send('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true,
+    expression: `new Promise(resolve=>{
+      const btn=document.querySelector('#boardFullscreen');
+      const done=event=>resolve({event,active:!!document.fullscreenElement,enabled:document.fullscreenEnabled,
+        focused:document.hasFocus(),pressed:btn.getAttribute('aria-pressed'),status:document.querySelector('#boardStatus').textContent.slice(0,36)});
+      for(const event of ['fullscreenchange','fullscreenerror']) document.addEventListener(event,()=>done(event),{once:true});
+      setTimeout(()=>done('timeout'),5500);
+      btn.click();
+    })` });
+  const status = fullscreen.result.value;
+  if (!status?.active || status.event !== 'fullscreenchange') throw new Error('看板未能进入全屏 '+JSON.stringify(status));
+  await waitFor(() => evaluate(`document.fullscreenElement === document.documentElement &&
+    document.querySelector('#boardFullscreen').getAttribute('aria-pressed') === 'true'`), '看板进入全屏');
   const escape = "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))";
   await evaluate(escape);
-  await waitFor(() => evaluate("document.querySelector('#boardFullscreen').getAttribute('aria-pressed') === 'false'"), '第一次 Escape 退出全屏');
+  await waitFor(() => evaluate(`!document.fullscreenElement &&
+    document.querySelector('#boardFullscreen').getAttribute('aria-pressed') === 'false'`), '第一次 Escape 退出全屏');
   await evaluate(escape);
   await waitFor(() => evaluate("location.pathname === '/' && !!document.querySelector('#panelHeader')"), '第二次 Escape 返回面板');
 

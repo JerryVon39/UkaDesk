@@ -8,7 +8,9 @@ using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace UkagakaBangumi
 {
@@ -23,6 +25,66 @@ namespace UkagakaBangumi
         ShellSkin _activeSkin;
         ShellImage _activeArt;
         Rect _spriteBounds = Rect.Empty;
+        readonly ScaleTransform _gestureScale = new ScaleTransform();
+        DispatcherTimer _drowsyTimer;
+        int _faceBeforeDrowsy;
+        bool _drowsyShown;
+
+        enum PetGesture { Nod, Drowsy, Pat }
+
+        static int GestureFace(PetGesture gesture)
+        {
+            return FaceIndex(gesture == PetGesture.Drowsy ? "sleepy" : gesture == PetGesture.Pat ? "bashful" : "happy");
+        }
+
+        static void AnimateGesture(ScaleTransform scale, PetGesture gesture)
+        {
+            int down = gesture == PetGesture.Drowsy ? 260 : 140;
+            int up = gesture == PetGesture.Drowsy ? 620 : 320;
+            double depth = gesture == PetGesture.Nod ? 0.024 : 0.014;
+            var animation = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+            animation.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            animation.KeyFrames.Add(new EasingDoubleKeyFrame(1 - depth, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(down))));
+            animation.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(up))));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+        }
+
+        void PlayPetGesture(PetGesture gesture)
+        {
+            if (HasPlayer) return;
+            if (ReducePetMotion || _powerSave || !IsVisible || _dragging) return;
+            if (_portraitRig != null) return;
+            _hopT = -1;
+            _offset.Y = 0;
+            _gestureScale.ScaleY = 1;
+            AnimateGesture(_gestureScale, gesture);
+        }
+
+        void EndDrowsy()
+        {
+            if (_drowsyTimer == null || !_drowsyTimer.IsEnabled) return;
+            _drowsyTimer.Stop();
+            _gestureScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            SetFace(_faceBeforeDrowsy);
+        }
+
+        void TryDrowsy()
+        {
+            if (_homeSkin != null && _homeSkin.Catalog != null) { UpdateRestingPortrait(); return; }
+            if (_drowsyShown || _powerSave || !_idleChatter || (DateTime.Now - _lastTouch).TotalMinutes < 5 ||
+                !ChatterCanSpeak || PanelOpen || (ContextMenu != null && ContextMenu.IsOpen) || AmbientDialogueQuiet) return;
+            _drowsyShown = true;
+            if (HasPlayer) { if (_restPoses) PlayMappedGesture("rest"); return; }
+            _faceBeforeDrowsy = _curFace;
+            SetFace(GestureFace(PetGesture.Drowsy));
+            PlayPetGesture(PetGesture.Drowsy);
+            if (_drowsyTimer == null)
+            {
+                _drowsyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+                _drowsyTimer.Tick += delegate { EndDrowsy(); };
+            }
+            _drowsyTimer.Start();
+        }
 
         static int FaceIndex(string name)
         {
@@ -42,11 +104,37 @@ namespace UkagakaBangumi
             public BitmapImage[] Overlays;
             public int Slot;
             public AlphaMask Mask;
+            public int[] ClipPolygon;
+
+            // Keep a hand touching the cheek or chin in front of the face layers.
+            public Image OverlayImage(BitmapImage layer, Stretch stretch)
+            {
+                var image = new Image { Source = layer, Stretch = stretch, IsHitTestVisible = false };
+                if (ClipPolygon != null && ClipPolygon.Length >= 6 && ClipPolygon.Length % 2 == 0)
+                    image.SizeChanged += delegate
+                    {
+                        var path = new StreamGeometry();
+                        using (var ctx = path.Open())
+                        {
+                            for (int i = 0; i < ClipPolygon.Length; i += 2)
+                            {
+                                var point = new Point(ClipPolygon[i] * image.ActualWidth / Base.PixelWidth,
+                                    ClipPolygon[i + 1] * image.ActualHeight / Base.PixelHeight);
+                                if (i == 0) ctx.BeginFigure(point, true, true);
+                                else ctx.LineTo(point, true, false);
+                            }
+                        }
+                        path.Freeze();
+                        image.Clip = path;
+                    };
+                return image;
+            }
         }
 
-        sealed class ShellSkin
+        sealed partial class ShellSkin
         {
             readonly string _directory;
+            public readonly string Name;
             readonly Dictionary<string, object> _faces;
             readonly Dictionary<string, BitmapImage> _files = new Dictionary<string, BitmapImage>(StringComparer.OrdinalIgnoreCase);
             readonly Dictionary<int, ShellImage> _art = new Dictionary<int, ShellImage>();
@@ -55,13 +143,17 @@ namespace UkagakaBangumi
             public readonly string MouthFile;
             public readonly Rect MouthRect = Rect.Empty;
 
-            public ShellSkin(string directory)
+            readonly bool _packArt;
+            public ShellSkin(string directory, string selection = DefaultPortrait, string registeredName = null)
             {
+                _packArt=registeredName!=null;
+                Name = registeredName??Path.GetFileName(directory);
                 _directory = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 var file = Path.Combine(_directory, "faces.json");
                 if (!File.Exists(file)) return;
                 try
                 {
+                    if(_packArt)file=LocalFile(_directory,"faces.json");
                     var manifest = new JavaScriptSerializer { MaxJsonLength = 1024 * 1024 }
                         .Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
                     var canvas = AsList(Value(manifest, "canvas"));
@@ -83,6 +175,7 @@ namespace UkagakaBangumi
                     _faces = Value(manifest, "faces") as Dictionary<string, object>;
                 }
                 catch (Exception ex) { Log("shell manifest: " + ex.Message); }
+                if(!_packArt)LoadPortrait(selection);
             }
 
             static object Value(Dictionary<string, object> obj, string key)
@@ -115,14 +208,17 @@ namespace UkagakaBangumi
                 if (_files.TryGetValue(file, out loaded)) return loaded;
                 try
                 {
-                    var path = Path.GetFullPath(Path.Combine(_directory, file));
+                    if(_packArt && !file.EndsWith(".png",StringComparison.OrdinalIgnoreCase))return null;
+                    var path = _packArt?LocalFile(_directory,file):Path.GetFullPath(Path.Combine(_directory, file));
                     if (path.StartsWith(_directory, StringComparison.OrdinalIgnoreCase) && File.Exists(path))
                     {
                         loaded = LocalBitmap(path);
                         if (loaded.PixelWidth > 4096 || loaded.PixelHeight > 4096) loaded = null;
                     }
                 }
-                catch (Exception ex) { Log("shell image: " + ex.Message); }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+                catch (Exception ex) { Log("shell image: " + ex.GetType().Name); }
                 _files[file] = loaded;
                 return loaded;
             }
@@ -149,7 +245,7 @@ namespace UkagakaBangumi
 
             public ShellImage Resolve(int slot)
             {
-                return ReadArt(slot) ?? ReadArt(FallbackFace(slot)) ?? ReadArt(0);
+                return _portrait ?? ReadArt(slot) ?? ReadArt(FallbackFace(slot)) ?? ReadArt(0);
             }
 
             public Size CanvasFor(ShellImage art)
@@ -158,9 +254,34 @@ namespace UkagakaBangumi
             }
         }
 
-        ShellSkin OpenShellSkin(string name)
+        // Keep "master" as the saved automatic choice. Explicit skins never follow scale.
+        const string DutySkin = "tiara-a", MiniSkin = "tiara-c";
+
+        static string PortraitFor(string name, double scale)
         {
-            return new ShellSkin(Path.Combine(_root, "shell", name));
+            var view=RegisteredView(name);
+            if(view!=null&&view.automatic!=null)
+                return Math.Round(scale,3)<view.automatic.threshold?view.automatic.half:view.automatic.full;
+            if(name!="master" || (view!=null&&!String.IsNullOrEmpty(view.art)))return name;
+            return Math.Round(scale, 3) < 0.70 ? MiniSkin : DutySkin;
+        }
+
+        ShellSkin OpenShellSkin(string name, double? scale = null, AppearanceDraft draft = null)
+        {
+            string actual = PortraitFor(name, scale ?? _scale);
+            string a = draft == null ? _portraitA : draft.PortraitA;
+            string c = draft == null ? _portraitC : draft.PortraitC;
+            var declared=RegisteredView(actual);
+            if(declared!=null && !String.IsNullOrEmpty(declared.art))
+                return new ShellSkin(declared.ArtDirectory,DefaultPortrait,actual);
+            var skin = new ShellSkin(Path.Combine(_root, "shell", actual), actual == MiniSkin ? c : a);
+            if (name != "master" || skin.Resolve(0) != null) return skin;
+            if (actual == MiniSkin)
+            {
+                skin = new ShellSkin(Path.Combine(_root, "shell", DutySkin), a);
+                if (skin.Resolve(0) != null) return skin;
+            }
+            return new ShellSkin(Path.Combine(_root, "shell", "master"));
         }
 
         void LoadShell()
@@ -168,7 +289,7 @@ namespace UkagakaBangumi
             var skin = OpenShellSkin(_shellName);
             if (_shellName != "master" && skin.Resolve(0) == null)
             {
-                _shellName = "master";
+                _parkedShell=_shellName;_shellName = "master";
                 skin = OpenShellSkin(_shellName);
             }
             UseShellSkin(skin);
@@ -176,23 +297,39 @@ namespace UkagakaBangumi
 
         void UseShellSkin(ShellSkin skin)
         {
+            ChooseRole(skin.Name);
+            _homeSkin = skin;
+            _cue = PortraitCue.Home;
+            _cueStart = _performanceTime.ElapsedMilliseconds;
+            ScheduleBlink(_cueStart);
+            DisplayShell(skin);
+            SyncLocalSkin();
+        }
+
+        void DisplayShell(ShellSkin skin)
+        {
             _activeSkin = skin;
             _mouthImg.Source = skin.Image(string.IsNullOrEmpty(skin.MouthFile) ? "talk.png" : skin.MouthFile);
             SetFace(_curFace);
-            Log("shell=" + _shellName);
+            Log("shell=" + _shellName + " portrait=" + skin.Name);
         }
 
         void SetFace(int slot)
         {
             _curFace = slot >= 0 && slot < ShellFaces.Length ? slot : 0;
             if (_activeSkin == null) return;
-            _activeArt = _activeSkin.Resolve(_curFace);
-            foreach (var overlay in _overlayImgs) _spriteLayout.Children.Remove(overlay);
+            var next = _activeSkin.Resolve(_curFace);
+            if (next != null && next == _activeArt) return;
+            _activeArt = next;
+            if (_portraitRig == null) foreach (var overlay in _overlayImgs) _spriteLayout.Children.Remove(overlay);
             _overlayImgs.Clear();
             _sprite.Source = _activeArt == null ? null : _activeArt.Base;
-            if (_activeArt != null) foreach (var layer in _activeArt.Overlays)
+            InstallPortraitRig();
+            if (HasPlayer && _activeSkin == _homeSkin && PlayerIndex(_homeSkin.Name) == _localIdx) _sprite.Opacity=0;
+            if (_portraitRig == null && _activeArt != null) foreach (var layer in _activeArt.Overlays)
             {
-                var image = new Image { Source = layer, Stretch = Stretch.Fill, SnapsToDevicePixels = true, IsHitTestVisible = false };
+                var image = _activeArt.OverlayImage(layer, Stretch.Fill);
+                image.SnapsToDevicePixels = true;
                 _spriteLayout.Children.Add(image);
                 _overlayImgs.Add(image);
             }
@@ -202,6 +339,12 @@ namespace UkagakaBangumi
 
         void Mouth(bool talking)
         {
+            if (_portraitRig != null)
+            {
+                _mouthImg.Visibility = Visibility.Collapsed;
+                if (!talking) _portraitRig.CloseMouth();
+                return;
+            }
             // 未声明口型的旧套装可能用了整张 talk.png，只在平静表情时覆盖。
             bool safeLayer = _activeSkin != null && (_curFace == 0 || !string.IsNullOrEmpty(_activeSkin.MouthFile));
             if (_mouthImg != null)
@@ -265,6 +408,8 @@ namespace UkagakaBangumi
 
         void ApplySpriteLayout()
         {
+            _gestureScale.CenterX = ScaledW / 2;
+            _gestureScale.CenterY = ScaledH;
             if (_activeArt == null) { _spriteBounds = Rect.Empty; return; }
             var mask = _activeArt.Mask ?? (_activeArt.Mask = new AlphaMask(_activeArt));
             double scale = Math.Min(ScaledH / mask.Height, ScaledW / Math.Max(mask.Width, mask.HalfWidth * 2));
@@ -272,7 +417,16 @@ namespace UkagakaBangumi
                 mask.Width * scale, mask.Height * scale);
             PlaceSpriteLayer(_sprite, _spriteBounds);
             PlaceSpriteLayer(_mouthImg, _spriteBounds);
-            foreach (var overlay in _overlayImgs) PlaceSpriteLayer(overlay, _spriteBounds);
+            if (_portraitRig == null)
+            {
+                foreach (var overlay in _overlayImgs) PlaceSpriteLayer(overlay, _spriteBounds);
+            }
+            else
+            {
+                Canvas.SetLeft(_portraitRig, _spriteBounds.Left);
+                Canvas.SetTop(_portraitRig, _spriteBounds.Top);
+                _portraitRig.RenderTransform = new ScaleTransform(scale, scale);
+            }
             var canvas = _activeSkin.CanvasFor(_activeArt);
             var clip = _activeSkin.MouthRect;
             _mouthImg.Clip = clip.IsEmpty ? null : new RectangleGeometry(new Rect(
@@ -283,6 +437,7 @@ namespace UkagakaBangumi
 
         double BubbleAnchorX()
         {
+            if (HasPlayer) return _desktopMovie.FaceX * ScaledW;
             if (_activeArt == null || _spriteBounds.IsEmpty) return ScaledW / 2;
             Rect head;
             if (!_activeSkin.Regions.TryGetValue("head", out head)) return ScaledW / 2;
@@ -292,18 +447,23 @@ namespace UkagakaBangumi
 
         bool IsOpaque(double x, double y)
         {
+            if (HasPlayer) return PlayerHit(new Point(x,y)) != "none";
             if (_activeArt == null || _spriteBounds.IsEmpty || x < 0 || y < 0 ||
                 x >= _spriteBounds.Width || y >= _spriteBounds.Height) return false;
             var mask = _activeArt.Mask;
-            return mask.Pixels[(int)(y * mask.Height / _spriteBounds.Height) * mask.Width +
-                (int)(x * mask.Width / _spriteBounds.Width)] > HitAlpha;
+            var source = new Point(x * mask.Width / _spriteBounds.Width, y * mask.Height / _spriteBounds.Height);
+            if (_portraitRig != null) source = _portraitRig.ArtworkPoint(source);
+            if (source.X < 0 || source.Y < 0 || source.X >= mask.Width || source.Y >= mask.Height) return false;
+            return mask.Pixels[(int)source.Y * mask.Width + (int)source.X] > HitAlpha;
         }
 
         string RegionAt(Point point)
         {
+            if (HasPlayer) return PlayerHit(point);
             if (!IsOpaque(point.X, point.Y)) return "none";
             var canvas = _activeSkin.CanvasFor(_activeArt);
             var art = new Point(point.X * canvas.Width / _spriteBounds.Width, point.Y * canvas.Height / _spriteBounds.Height);
+            if (_portraitRig != null) art = _portraitRig.ArtworkPoint(art);
             foreach (string key in ShellRegions)
             {
                 Rect region;
