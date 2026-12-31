@@ -18,7 +18,7 @@
 - 改动桌宠后运行 `node tools/build_pet.mjs`。运行 `node tools/ci.mjs` 检查脚本、测试和文档版本。
 - 发布时先运行 `node tools/fetch_runtime.mjs` 准备运行时，再运行 `npm run pack`。脚本编译桌宠，从空番库生成两个公开包，在 `dist/v<版本>/` 校验 SHA-256；可用 `node tools/pack_release.mjs --check` 复查。公开台词模板在 `tools/release/talks.json`。
 
-面向 `main` 的 PR 和合并后的 `main` 都运行 Windows release candidate。它从干净检出运行 CI 和 Edge 检查，构建便携包、公开 SSP 包与 `manifest.json`，并用校验过的 v0.73.1 便携包做无系统 Node.js 的升级测试。手动运行可指定其它公开迁移基线。发布取合并后通过检查的同一提交，三个文件一起上传。
+面向 `main` 的 PR 和合并后的 `main` 都运行 Windows release candidate。它从干净检出运行 CI 和独立浏览器检查，构建便携包、公开 SSP 包与 `manifest.json`，并用校验过的 v0.73.1 便携包做无系统 Node.js 的升级测试。手动运行可指定其它公开迁移基线。发布取合并后通过检查的同一提交，三个文件一起上传。
 
 发布前在交互式 Windows 中运行 `tools/verify_release_windows.ps1`，传入 `-Manifest`、`-PreviousZip`、`-SspRoot` 和 `-YayaMaster`。SSP 路径指一份已完成引导的独立 SSP 测试环境，YAYA 路径下应有 `yaya.dll` 和 `yaya_base`。脚本在临时目录解压、写入样例进度、验证迁移和 SSP 启动。双屏混合缩放另走交互验收。
 
@@ -91,7 +91,7 @@
 │  ├─ doctor.mjs          # 一键自检
 │  ├─ ci.mjs              # 提交前总检：语法 + 单测 + 文档版本 + 面板拆分 + today 新鲜度
 │  ├─ sync_docs.mjs       # 把 CHANGELOG 里的版本/日期写回 README（--check 供 CI）
-│  ├─ check_panel_ui.mjs  # 面板无头冒烟（Edge/Chrome CDP）
+│  ├─ check_panel_ui.mjs  # 独立访客浏览器面板自检
 │  ├─ test_drag.ps1       # 拖动回归脚本（模拟按下—移动—松开）
 │  ├─ import_shell.mjs    # 外部立绘素材 → shell/<名字>/
 │  ├─ switch_shell.mjs    # 在两套立绘之间切换
@@ -571,7 +571,7 @@ SSP 的场记本按快照展示。观看进度在桌宠或网页面板记录。
 | `node tools/restore_library.mjs` | 从备份恢复番组库 | `--list` `--latest` `--name library-….json` `--check-only` |
 | `node tools/pack_portable.mjs` | 打便携包 `dist/UkaDesk-portable-<版本>.zip` | `--no-pet`（不带桌宠）`--out` |
 | `node tools/sync_docs.mjs` | 把 `package.json` 的版本号与 `docs/CHANGELOG.md` 里那一条的日期写进 README | `--check`（不一致就退出码 1） |
-| `node tools/check_panel_ui.mjs` | 真浏览器点一遍面板（换制式 / 切页签 / 改尺寸 / 记一话 / 行内追番 / 提示条 / 键盘 / 主题 / 待看） | 需要 Edge |
+| `node tools/check_panel_ui.mjs` | 真浏览器点一遍面板（换制式 / 切页签 / 改尺寸 / 记一话 / 行内追番 / 提示条 / 键盘 / 主题 / 待看） | 先运行 `node tools/setup_ui_browser.mjs` |
 | `node tools/fetch_runtime.mjs` | 把本机 `node.exe` 复制进 `runtime/`，让用户不必装 Node | `--from "C:\Program Files\nodejs\node.exe"` |
 | `node tools/rename.mjs` | 历史工具，不能用于迁移现有项目 | `--to UkaDesk` `--apply` |
 | `node tools/switch_shell.mjs` | 列 / 切立绘组 | `node tools/switch_shell.mjs tiara2` |
@@ -609,13 +609,20 @@ node tools/doctor.mjs    # 运行时体检：数据、立绘、端口、日志�
 
 `doctor.mjs` 是**数据与运行环境**的门：Node 版本、关键文件、`library.json` 字段合法性与名字一致性、台词池、立绘张数与尺寸、`today.txt` 是不是今天、面板端口（含 7788–7799 实际端口）、桌宠最近有没有写日志、`data/state.json`（层级 / 提醒记录）、备份与历史、`data/bgm.json`（账号 / token / 代理）、`data/season/`（缓存份数与新鲜度）、YAYA 版人格（`basis.dic` 是否有 `OnSecondChange`、`all_shows` 条数）、单测文件、发布包是否过期。退出码 0 = 没有 error；加 `-v` 连 ok 项一起列。
 
-面板的交互回归（换制式 / 切页签 / 改尺寸之后本季表会不会被打回骨架屏）用真浏览器跑：
+### Windows 面板自检
 
-```bash
-node tools/check_panel_ui.mjs   # Windows、Edge 与支持全局 WebSocket 的 Node.js
+使用 Windows x64、支持全局 WebSocket 的 Node.js（CI 使用 Node.js 24）和独立的 [Chrome for Testing](https://developer.chrome.com/blog/chrome-for-testing)。这是开发测试依赖，日常使用桌宠无需安装。测试不会启动系统 Edge，也不会读取默认 Chrome 资料。
+
+```powershell
+node tools/setup_ui_browser.mjs
+node tools/check_panel_ui.mjs
 ```
 
-自检启动隔离的面板服务和 Edge 配置，番库、历史与设置来自临时样例。输出 `PASS` 才算通过，过程图在 `cache/audit/tiara-ui-*/`。Windows 发行候选工作流会运行这项检查。
+准备命令从 Google 官方地址下载锁定版本，仅解压到测试缓存，校验 ZIP、主程序和两份核心 DLL 的 SHA-256。需要离线部署时可设置 `UKADESK_CFT_ZIP` 指向对应的 Win64 压缩包。准备与自检使用同一路径，优先读取 `UKADESK_UI_BROWSER_CACHE`，其次用 `CODEX_PROJECT_TEMP/build/ukadesk-browser`，最后用 runner 或系统临时目录下的 `ukadesk-browser`。已核验的程序可复用。缺失、损坏或版本不符时自检会停止。升级版本时需更新锁定的版本及散列，再重跑准备命令。
+
+浏览器在访客模式下运行，每轮使用新的临时用户目录，关闭首次运行引导、同步、扩展与常规后台联网。浏览器只需要访问回环地址上的测试服务，番库和账户都是模拟数据。过程图保存在项目临时区或系统临时区的 `ukadesk-ui-reports`。
+
+启动浏览器前，Windows 监测器记录当前会话已有的认证进程，并在可用时订阅 Shell-Core 的微软账户激活事件。新认证信号或监测器异常中断会停止测试并退出，不会向 Windows 发送认证操作。如果此时恰好有其他程序发起验证，也会保守停测。无需向测试提供 PIN。此保护不修改系统登录、Windows Hello、注册表或日常浏览器设置。
 
 ### 12.2 常见问题
 

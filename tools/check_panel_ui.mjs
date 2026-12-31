@@ -1,5 +1,6 @@
 // 面板交互自检：切制式 / 切页签之后，本季表不能停在「正在读缓存」
-// 用 Edge 的 CDP 直接驱动真实浏览器。跑法：node tools/check_panel_ui.mjs
+// 首次先运行 node tools/setup_ui_browser.mjs，再运行 node tools/check_panel_ui.mjs。
+import { startPanelBrowser } from './ui-browser.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -12,21 +13,12 @@ import { remindStamp } from '../lib/reminder-snooze.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 
-const EDGE_CANDIDATES = [
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Microsoft/Edge/Application/msedge.exe'
-];
-const edge = EDGE_CANDIDATES.find((p) => fs.existsSync(p));
-if (!edge) {
-  console.error('找不到 Edge，跳过');
-  process.exit(2);
-}
-if (!globalThis.WebSocket) throw new Error('Edge 面板自检需要支持全局 WebSocket 的 Node.js（CI 使用 Node.js 24）');
+if (!globalThis.WebSocket) throw new Error('面板自检需要支持全局 WebSocket 的 Node.js（CI 使用 Node.js 24）');
 
 const temp = fs.realpathSync(os.tmpdir());
 const fixture = fs.mkdtempSync(path.join(temp, 'tiara-ui-'));
-const prof = path.join(fixture, 'edge-profile');
-const screenshots = path.join(root, 'cache', 'audit', path.basename(fixture));
+const prof = path.join(fixture, 'isolated-profile');
+const screenshots = path.join(process.env.CODEX_PROJECT_TEMP ? path.join(process.env.CODEX_PROJECT_TEMP, 'tmp') : temp, 'ukadesk-ui-reports', path.basename(fixture));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let serverProc;
 let child;
@@ -126,9 +118,10 @@ async function startServer() {
 async function main() {
   prepareFixture();
   const origin = await startServer();
-  child = spawn(edge, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--disable-background-networking',
-    '--remote-debugging-port=0', '--user-data-dir=' + prof, '--window-size=1400,1000', 'about:blank'],
-  { stdio: 'ignore', windowsHide: true });
+  child = await startPanelBrowser(prof, message => {
+    console.error(message);
+    process.exit(42); // The exit handler stops only this test's children.
+  });
   let ws = null;
   for (let i = 0; i < 40; i++) {
     await sleep(250);
@@ -136,7 +129,7 @@ async function main() {
       const port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split(/\r?\n/)[0];
       const r = await fetch('http://127.0.0.1:' + port + '/json/list');
       const targets = await r.json();
-      // Edge can create background page targets without a browser window.
+      // Chromium can create background page targets without a browser window.
       const page = targets.find(t => t.type === 'page' && t.url === 'about:blank');
       if (page && page.webSocketDebuggerUrl) { ws = page.webSocketDebuggerUrl; break; }
     } catch (e) { /* 还没起来 */ }
@@ -187,7 +180,7 @@ async function main() {
     throw new Error('等待超时：' + label);
   };
 
-  await waitFor(() => send('Browser.getWindowForTarget').catch(() => null), '独立 Edge 窗口就绪');
+  await waitFor(() => send('Browser.getWindowForTarget').catch(() => null), '独立测试窗口就绪');
   await send('Page.enable');
   await send('Runtime.enable');
   try { await send('Log.enable'); } catch (e) { /* 老浏览器没有 Log 域 */ }
