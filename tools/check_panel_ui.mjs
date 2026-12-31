@@ -136,7 +136,8 @@ async function main() {
       const port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split(/\r?\n/)[0];
       const r = await fetch('http://127.0.0.1:' + port + '/json/list');
       const targets = await r.json();
-      const page = targets.find((t) => t.type === 'page');
+      // Edge can create background page targets without a browser window.
+      const page = targets.find(t => t.type === 'page' && t.url === 'about:blank');
       if (page && page.webSocketDebuggerUrl) { ws = page.webSocketDebuggerUrl; break; }
     } catch (e) { /* 还没起来 */ }
   }
@@ -186,6 +187,7 @@ async function main() {
     throw new Error('等待超时：' + label);
   };
 
+  await waitFor(() => send('Browser.getWindowForTarget').catch(() => null), '独立 Edge 窗口就绪');
   await send('Page.enable');
   await send('Runtime.enable');
   try { await send('Log.enable'); } catch (e) { /* 老浏览器没有 Log 域 */ }
@@ -845,25 +847,43 @@ async function main() {
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setEmulatedMedia', { features: [] });
   await send('Page.bringToFront');
-  // Wait for restored viewport geometry; requestFullscreen requires user activation.
-  await waitFor(() => evaluate(`(() => {
-    const button = document.querySelector('#boardFullscreen');
-    if (!button || button.hidden || button.disabled || !document.hasFocus() || innerWidth <= 420) return false;
-    const rect = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
-  })()`), '全屏按钮可用');
-  await evaluate('new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
-  const fullscreen = await send('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true,
-    expression: `new Promise(resolve=>{
-      const btn=document.querySelector('#boardFullscreen');
-      const done=event=>resolve({event,active:!!document.fullscreenElement,enabled:document.fullscreenEnabled,
-        focused:document.hasFocus(),pressed:btn.getAttribute('aria-pressed'),status:document.querySelector('#boardStatus').textContent.slice(0,36)});
-      for(const event of ['fullscreenchange','fullscreenerror']) document.addEventListener(event,()=>done(event),{once:true});
-      setTimeout(()=>done('timeout'),5500);
-      btn.click();
-    })` });
-  const status = fullscreen.result.value;
-  if (!status?.active || status.event !== 'fullscreenchange') throw new Error('看板未能进入全屏 '+JSON.stringify(status));
+  // Exercise fullscreen in a fresh top-level document after the mobile/emulation
+  // check. The hidden frame above belongs only to the cross-window theme test.
+  const checkFullscreen = async (attempt) => {
+    const query = '?test-viewport=' + attempt;
+    await send('Page.navigate', { url: origin + '/board.html' + query });
+    await send('Page.bringToFront');
+    await waitFor(() => evaluate(`location.search === ${JSON.stringify(query)} &&
+      document.readyState === 'complete' && document.hasFocus() &&
+      document.fullscreenEnabled && innerWidth > 420 &&
+      !!document.querySelector('#boardWeek time[datetime]')`), '独立看板视口就绪');
+    const point = await evaluate(`(async () => {
+      await new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const button = document.querySelector('#boardFullscreen');
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      if (!button.contains(document.elementFromPoint(x, y)) || button.disabled) return null;
+      window.boardEntry = { click: false, entered: false, error: false };
+      button.addEventListener('click', e => { boardEntry.click = e.isTrusted; }, { once: true });
+      document.addEventListener('fullscreenchange', () => { boardEntry.entered = !!document.fullscreenElement; });
+      document.addEventListener('fullscreenerror', () => { boardEntry.error = true; });
+      return { x, y };
+    })()`);
+    if (!point) throw new Error('看板全屏入口不可用');
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { ...point, type, button: 'left', clickCount: 1 });
+    }
+    for (let i = 0; i < 45; i++) {
+      await sleep(100);
+      const state = await evaluate('boardEntry');
+      if (!state.click || state.error) throw new Error('看板点击或全屏请求失败 ' + JSON.stringify(state));
+      if (state.entered) return true;
+    }
+    // Retry only a stalled browser transition. Never accept an untrusted click,
+    // a rejected request, missing events or an incorrect aria-pressed state.
+    return false;
+  };
+  if (!await checkFullscreen(1) && !await checkFullscreen(2)) throw new Error('看板全屏切换超时');
   await waitFor(() => evaluate(`document.fullscreenElement === document.documentElement &&
     document.querySelector('#boardFullscreen').getAttribute('aria-pressed') === 'true'`), '看板进入全屏');
   const escape = "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))";
