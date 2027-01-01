@@ -251,6 +251,11 @@ namespace UkagakaBangumi
             if(!aliases.TryGetValue(name,out kind))kind=builtin;
             return seconds;
         }
+        internal bool MaySelectSnapshot(AiOptions o,string name,DateTime now)
+        {
+            string kind;
+            return manualOnly && Interval(o,Normalize(name),now,out kind)>0;
+        }
         bool Gap(DateTime now)
         {
             return observed==default(DateTime) || now<observed || (now-observed).TotalSeconds>SampleGapSeconds;

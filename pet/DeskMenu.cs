@@ -30,6 +30,7 @@ namespace UkagakaBangumi
         void OpenDeskMenu(bool tray)
         {
             if (_closing || _dragging) return;
+            CloseSnapshotPicker();
             CloseDeskMenu();
             if (PanelOpen) _popup.IsOpen = false;
             CancelClick();
@@ -41,7 +42,9 @@ namespace UkagakaBangumi
                 RememberQuipTarget();
                 var menu = new DeskMenu(this, tray, anchor);
                 _deskMenu = menu;
-                menu.Closed += delegate { if (_deskMenu == menu) _deskMenu = null; };
+                menu.Closed += delegate {
+                    if(_deskMenu==menu){_deskMenu=null;_menuTarget=new SnapshotTarget();_menuDirect=false;}
+                };
                 menu.Present();
             }
             catch (Exception ex)
@@ -179,10 +182,21 @@ namespace UkagakaBangumi
                 PreviewKeyDown += NavigateKeys;
                 // WM_ACTIVATE also fires synchronously inside Window.Close().
                 // Mark the window unavailable before WPF starts tearing it down.
+                SourceInitialized+=delegate{
+                    var source=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+                    if(source!=null)source.AddHook(ObserveActivation);
+                };
                 Closing += delegate { disposed = true; generation++; };
                 Deactivated += delegate { if (!disposed) Close(); };
                 DpiChanged += delegate { Dispatcher.BeginInvoke(new Action(PositionMenu)); };
                 RenderPage(null);
+            }
+
+            IntPtr ObserveActivation(IntPtr hwnd,int msg,IntPtr w,IntPtr previous,ref bool handled)
+            {
+                if(msg==0x0006 && !disposed && (w.ToInt64()&0xffff)!=0 && pet._deskMenu==this)
+                    pet.MenuTookFocus(previous);
+                return IntPtr.Zero;
             }
 
             void PositionMenu()

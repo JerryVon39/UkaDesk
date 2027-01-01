@@ -70,6 +70,7 @@ namespace UkagakaBangumi
             ClearScene();_topics.Clear();
             _snapshotVersion++;_snapshotStarting=false;_snapshotPermitted=false;
             _recentTarget=_requestedTarget=new SnapshotTarget();
+            CloseSnapshotPicker();
             if(_flight!=null)_flight.Invalid="设置已更改或吐槽已关闭";
             if(_quipTimer!=null)_quipTimer.Stop();
             _previewAt=default(DateTime);
@@ -125,7 +126,7 @@ namespace UkagakaBangumi
         // wake a hidden pet, interrupt a reader or take an Agent notification's slot.
         bool QuipAvailable(bool preview)
         {
-            return !AiPaused && !_localVisionBusy && !_closing && !_selfTest && IsVisible && !_userHidden && !_autoHidden &&
+            return _snapshotPicker==null && !AiPaused && !_localVisionBusy && !_closing && !_selfTest && IsVisible && !_userHidden && !_autoHidden &&
                 WindowState!=WindowState.Minimized && _screenBlock==null && !AmbientDialogueQuiet &&
                 !_dragging && !IsHeld && !DeskMenuOpen && !PanelOpen && !CompanionReading &&
                 !BubbleReading && _seq==null && _speechPrompt==null && !_agentLineVisible &&
@@ -135,6 +136,7 @@ namespace UkagakaBangumi
         }
         string QuipBlocked()
         {
+            if(_snapshotPicker!=null)return "正在选择截图目标";
             if(_localVisionBusy)return "正在本机预览，自动调用暂停";
             if(_userHidden || _autoHidden || !IsVisible || WindowState==WindowState.Minimized)return "立绘隐藏中";
             if(FocusActive)return "正在专注";
@@ -149,7 +151,7 @@ namespace UkagakaBangumi
         void TickQuips()
         {
             var o=_quipOptions;
-            if(AiPaused || _closing || _snapshotStarting)return;
+            if(AiPaused || _closing || _snapshotStarting || _snapshotPicker!=null)return;
             try{
                 var now=DateTime.Now;_topics.Expire(now);
                 if(_sceneWindow!=IntPtr.Zero && (_sceneWindow!=GetForegroundWindow() || AmbientQuiet ||

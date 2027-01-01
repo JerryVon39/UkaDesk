@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Controls;
 
 namespace UkagakaBangumi
 {
@@ -60,11 +61,17 @@ namespace UkagakaBangumi
                 return handle!=IntPtr.Zero && Handle==handle && pid!=0 && Pid==pid;
             }
         }
-        SnapshotTarget _recentTarget,_requestedTarget;
+        // The open menu owns a separate identity. Pausing cancels pending
+        // captures but must not erase the window behind that same menu.
+        SnapshotTarget _recentTarget,_menuTarget,_requestedTarget;
+        bool _menuDirect;
+        Window _snapshotPicker;
+        [DllImport("kernel32.dll",EntryPoint="GetCurrentProcessId")]
+        static extern uint SnapshotProcessId();
 
         bool Handoff(IntPtr hwnd)
         {
-            if(hwnd==IntPtr.Zero)return false;
+            if(hwnd==IntPtr.Zero)return true;
             if(hwnd==new WindowInteropHelper(this).Handle ||
                 (_deskMenu!=null && hwnd==new WindowInteropHelper(_deskMenu).Handle))return true;
             var cls=new StringBuilder(96);
@@ -76,34 +83,164 @@ namespace UkagakaBangumi
         static SnapshotTarget IdentityOfWindow(IntPtr handle)
         {
             uint id;
-            if(handle==IntPtr.Zero || GetWindowThreadProcessId(handle,out id)==0)return new SnapshotTarget();
+            if(handle==IntPtr.Zero || GetWindowThreadProcessId(handle,out id)==0 || id==SnapshotProcessId())
+                return new SnapshotTarget();
             return new SnapshotTarget{Handle=handle,Pid=id,At=DateTime.UtcNow};
+        }
+        static bool RecentEnough(SnapshotTarget target,double seconds)
+        {
+            double age=(DateTime.UtcNow-target.At).TotalSeconds;
+            return age>=0 && age<=seconds && target.Alive();
         }
         void TrackQuipTarget(IntPtr current)
         {
-            if(!_snapshotPermitted || AiPaused || DeskMenuOpen || _snapshotStarting)return;
-            if(!Handoff(current))_recentTarget=IdentityOfWindow(current);
+            if(!_snapshotPermitted || AiPaused || DeskMenuOpen || _snapshotStarting || _snapshotPicker!=null)return;
+            // Windows can report no foreground window during WM_ACTIVATE.
+            // This is not evidence of an application change.
+            if(Handoff(current))return;
+            _recentTarget=IdentityOfWindow(current);
         }
         void RememberQuipTarget()
         {
-            _requestedTarget=new SnapshotTarget();
-            if(AiPaused || !_snapshotPermitted)return;
-            IntPtr fg=GetForegroundWindow();
-            if(!Handoff(fg)){_requestedTarget=IdentityOfWindow(fg);return;}
-            double age=(DateTime.UtcNow-_recentTarget.At).TotalSeconds;
-            if(age>=0 && age<=4 && _recentTarget.Alive())_requestedTarget=_recentTarget;
+            _menuTarget=new SnapshotTarget();_menuDirect=false;
+            var fg=GetForegroundWindow();
+            if(!Handoff(fg)){
+                // One explicit menu open, even if paused. Never take a
+                // screenshot or read a process name until the user requests it.
+                _menuTarget=IdentityOfWindow(fg);_menuDirect=true;
+                return;
+            }
+            if(fg!=IntPtr.Zero && !AiPaused && _snapshotPermitted && RecentEnough(_recentTarget,4))
+                _menuTarget=_recentTarget;
+        }
+        void MenuTookFocus(IntPtr previous)
+        {
+            if(previous==IntPtr.Zero || Handoff(previous) || _deskMenu==null)return;
+            var target=IdentityOfWindow(previous);
+            // A direct observation and a conflicting activation cannot both
+            // be the intended target. Require a choice instead of guessing.
+            if(_menuDirect && _menuTarget.Handle!=IntPtr.Zero && !_menuTarget.Matches(target.Handle,target.Pid))
+                _menuTarget=new SnapshotTarget();
+            else _menuTarget=target;
+            _menuDirect=true;
         }
         void RestoreQuipTarget()
         {
+            _requestedTarget=new SnapshotTarget();
             if(AiPaused || _closing || !_snapshotPermitted || _deskMenu==null)return;
             var h=GetForegroundWindow();
-            if(h!=new WindowInteropHelper(_deskMenu).Handle && h!=new WindowInteropHelper(this).Handle)return;
-            if(_requestedTarget.Alive() && (DateTime.UtcNow-_requestedTarget.At).TotalMinutes<2)
-                SetForegroundWindow(_requestedTarget.Handle);
+            var target=_menuTarget;
+            if(!RecentEnough(target,120))return;
+            if(h!=IntPtr.Zero && h!=target.Handle && h!=new WindowInteropHelper(_deskMenu).Handle &&
+                h!=new WindowInteropHelper(this).Handle)return;
+            // SetForegroundWindow may synchronously close this menu. Copy
+            // before restoring, and never follow a newly focused application.
+            _requestedTarget=target;
+            if(h!=IntPtr.Zero && h!=target.Handle)SetForegroundWindow(target.Handle);
+        }
+
+        void CloseSnapshotPicker()
+        {
+            if(_snapshotPicker!=null)_snapshotPicker.Close();
+        }
+        void PickSnapshotTarget(string why,AiOptions options)
+        {
+            if(_closing || AiPaused || !_snapshotPermitted)return;
+            CloseSnapshotPicker();
+            StackPanel panel;
+            var picker=UtilityWindow("UkaDesk · 选择截图目标",out panel);
+            picker.Topmost=true;picker.ShowActivated=false;picker.ShowInTaskbar=true;
+            picker.Width=366;picker.MinWidth=300;picker.ResizeMode=ResizeMode.NoResize;
+            var area=CurrentWorkAreaDip();
+            picker.WindowStartupLocation=WindowStartupLocation.Manual;
+            picker.Left=Math.Max(area.Left,area.Right-picker.Width-18);
+            picker.Top=area.Top+18;
+            AiId(picker,"snapshot-picker");
+            AiText(panel,"选择截图目标",null,17,true);
+            AiText(panel,why+"。请先点一下目标应用，再点下方按钮。确认前不会截图。",null);
+            string scope=options.VisionDisplay?"前台所在整屏":"前台窗口";
+            AiText(panel,scope+"  ·  "+AiTitle(options.QuipProvider)+"  ·  按用量计费",null,12);
+            var hint=AiText(panel,"等待选择应用…","snapshot-hint",13,true);
+            var buttons=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+            panel.Children.Add(buttons);
+            SnapshotTarget candidate=new SnapshotTarget();
+            IntPtr pickerHandle=IntPtr.Zero;
+            var started=System.Diagnostics.Stopwatch.StartNew();
+            var accept=UtilityButton(buttons,"确认截图吐槽","ai-confirm-target",delegate{
+                if(_snapshotPicker!=picker || AiPaused || _closing || started.Elapsed.TotalSeconds>=30)return;
+                var selected=candidate;
+                IntPtr atClick=GetForegroundWindow();
+                if(!ConfirmableTarget(selected,atClick,pickerHandle)){
+                    hint.Text="目标已变化，请重新选择。";return;
+                }
+                if(atClick==pickerHandle)SetForegroundWindow(selected.Handle);
+                picker.Close();
+                _requestedTarget=selected;
+                _lastSnapshot=DateTime.MinValue;
+                RequestSnapshotQuip();
+            });
+            accept.IsEnabled=false;
+            UtilityButton(buttons,"取消","ai-cancel-target",picker.Close);
+            BindAgentPanel(picker,panel);AiPrimary(accept);
+            hint.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
+            var selection=AiActivity.ForManualSnapshot();
+            var clock=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
+            Action refresh=delegate{
+                if(started.Elapsed.TotalSeconds>=30 || AiPaused || _closing || !_snapshotPermitted){picker.Close();return;}
+                try{
+                    IntPtr h=GetForegroundWindow();
+                    if(h==IntPtr.Zero && RecentEnough(candidate,1))return;
+                    if(h==pickerHandle && candidate.Alive()){
+                        // The picker can take focus for keyboard navigation.
+                        // Keep only the window that handed activation to it.
+                        candidate.At=DateTime.UtcNow;
+                        return;
+                    }
+                    uint pid;string reason;
+                    string exe=AiActivity.Foreground(out pid,out reason);
+                    if(exe==null || !AiWindowCapture.Allowed(exe,options.VisionApps,options.VisionAnyApp) ||
+                       !selection.MaySelectSnapshot(options,exe,DateTime.Now) || h!=GetForegroundWindow()){
+                        candidate=new SnapshotTarget();accept.IsEnabled=false;
+                        hint.Text=exe==null?"请点选可用的前台应用。":"当前应用未获允许、已屏蔽或处于静默时段。";
+                        return;
+                    }
+                    if(!candidate.Matches(h,pid)){
+                        candidate=IdentityOfWindow(h);
+                        accept.IsEnabled=false;
+                    }else {accept.IsEnabled=candidate.Alive();candidate.At=DateTime.UtcNow;}
+                    hint.Text=exe+".exe  ·  "+(30-(int)started.Elapsed.TotalSeconds)+" 秒后取消";
+                }catch{accept.IsEnabled=false;candidate=new SnapshotTarget();hint.Text="请重新点选应用。";}
+            };
+            picker.SourceInitialized+=delegate{
+                pickerHandle=new WindowInteropHelper(picker).Handle;
+                var source=HwndSource.FromHwnd(pickerHandle);
+                if(source!=null)source.AddHook(delegate(IntPtr hwnd,int msg,IntPtr w,IntPtr previous,ref bool handled){
+                    if(msg==0x0006 && (w.ToInt64()&0xffff)!=0 && candidate.Handle!=IntPtr.Zero &&
+                       previous!=IntPtr.Zero && previous!=candidate.Handle){
+                        candidate=new SnapshotTarget();accept.IsEnabled=false;
+                        hint.Text="请重新点选目标应用。";
+                    }
+                    return IntPtr.Zero;
+                });
+            };
+            picker.Closed+=delegate{
+                clock.Stop();candidate=new SnapshotTarget();
+                if(_snapshotPicker==picker)_snapshotPicker=null;
+            };
+            clock.Tick+=delegate{refresh();};
+            _snapshotPicker=picker;
+            try{picker.Show();refresh();if(_snapshotPicker==picker)clock.Start();}
+            catch{clock.Stop();_snapshotPicker=null;throw;}
+        }
+        static bool ConfirmableTarget(SnapshotTarget candidate,IntPtr foreground,IntPtr picker)
+        {
+            return foreground!=IntPtr.Zero && RecentEnough(candidate,4) &&
+                (foreground==candidate.Handle || foreground==picker);
         }
         void SnapshotKeyPressed()
         {
             if(AiPaused || DeskMenuOpen || _snapshotStarting || _quipRequest!=null || _closing)return;
+            CloseSnapshotPicker();
             _requestedTarget=IdentityOfWindow(GetForegroundWindow());
             RequestSnapshotQuip();
         }
@@ -142,10 +279,11 @@ namespace UkagakaBangumi
                 if(!AiVault.HasKey(o.QuipProvider)){
                     SnapshotSetup("请先在 AI 设置中为吐槽模型保存密钥。");return;
                 }
-                if(!target.Alive() || (DateTime.UtcNow-target.At).TotalMinutes>=2){
-                    SnapshotNote("找不到原窗口。请切回目标应用，用截图吐槽快捷键重试。");return;
-                }
                 _previewAt=default(DateTime);
+                if(!RecentEnough(target,120)){
+                    PickSnapshotTarget(target.Handle==IntPtr.Zero?"打开菜单时前台不明确":
+                        !target.Alive()?"原窗口已关闭或最小化":"原窗口记录已过期",o);return;
+                }
                 if(_aiLine && !IsHeld && !_bubbleIsReminder)DismissBubble();
                 // Let the compositor remove both the menu and any old AI bubble.
                 await Task.Delay(170);
@@ -155,7 +293,7 @@ namespace UkagakaBangumi
                     if(version!=_snapshotVersion || _closing || AiPaused)return;
                 }
                 if(GetForegroundWindow()!=target.Handle || !target.Alive() || DeskMenuOpen){
-                    SnapshotNote("前台窗口已变化，未截图。请切回目标应用后重试。");return;
+                    PickSnapshotTarget("原窗口未恢复或前台已切换",o);return;
                 }
                 TickDesktopVisibility();
                 uint pid;string cause;
