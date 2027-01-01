@@ -57,6 +57,10 @@ namespace UkagakaBangumi
             if(Interlocked.Exchange(ref disposed,1)==0)Array.Clear(Jpeg,0,Jpeg.Length);
         }
         internal bool Current(){return Volatile.Read(ref disposed)==0 && target.Current();}
+        internal IntPtr WindowHandle {get{return target.Handle;}}
+        internal uint OwnerPid {get{return target.Pid;}}
+        internal IntPtr DisplayHandle {get{return target.Monitor;}}
+        internal Rectangle SourceRegion {get{return target.Bounds;}}
 
         static HashSet<string> Parse(string text)
         {

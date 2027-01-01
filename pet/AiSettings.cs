@@ -112,7 +112,7 @@ namespace UkagakaBangumi
             readonly Window win;
             readonly AiOptions options;
             readonly CheckBox enabled,quipEnabled;
-            readonly TextBox interval,chance,stable,cooldown,daily,minChars,maxChars,quipTokens,quiet,rules;
+            readonly TextBox interval,chance,stable,cooldown,daily,minChars,maxChars,quipTokens,readSeconds,quiet,rules;
             readonly TextBlock quipStatus,quipUsage;
             readonly Button preview;
             readonly StackPanel quips;
@@ -255,6 +255,13 @@ namespace UkagakaBangumi
                 maxChars=Input(controlsGrid,"最长（字）","quip-max",options.QuipMaxChars.ToString());
                 quipTokens=Input(controlsGrid,"输出上限（Token）","quip-tokens",options.QuipMaxTokens.ToString());
                 quips.Children.Add(controlsGrid);
+                var readRow=new Grid{Margin=new Thickness(0,6,0,6)};
+                readRow.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(170)});
+                readRow.ColumnDefinitions.Add(new ColumnDefinition());
+                readSeconds=Input(readRow,"吐槽停留（秒）","quip-reading",options.QuipReadSeconds.ToString());
+                var readHint=AiText(readRow,"打字结束后再计时，5～120 秒。长句自动延长，鼠标悬停可继续读。固定气泡或全局常驻优先。","reading-hint",12);
+                Grid.SetColumn(readHint,1);readHint.VerticalAlignment=VerticalAlignment.Center;
+                quips.Children.Add(readRow);
                 AiText(quips,"间隔最短 30 秒。随机模式按概率尝试，显示后同一应用进入冷却。定时模式忽略概率和冷却。安静时段可跨夜，例如 23:00-08:00，留空不限。字数可设 4～120，输出上限 128～4096 Token，含思考。",null,12);
                 AiText(quips,"应用规则",null,13,true);
                 AiText(quips,"每行填进程名和间隔秒数。例如 chrome=0 禁用浏览器，code=300 每 5 分钟尝试一次。可带 .exe 后缀，最多 64 条。",null,12);
@@ -313,7 +320,7 @@ namespace UkagakaBangumi
                 FinishVisionSettings();
                 forecast.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
                 quipStatus.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
-                foreach(var box in new[]{interval,chance,stable,cooldown,daily,minChars,maxChars,quipTokens,quiet,rules})
+                foreach(var box in new[]{interval,chance,stable,cooldown,daily,minChars,maxChars,quipTokens,readSeconds,quiet,rules})
                     box.TextChanged+=delegate{UpdatePreview();};
                 quipModel.SelectionChanged+=delegate{UpdatePreview();};
                 quipStrength.SelectionChanged+=delegate{UpdatePreview();};
@@ -345,7 +352,7 @@ namespace UkagakaBangumi
                     quipEffort[quipSelection]==(quipSelection==0?options.QuipDeepSeekEffort:options.QuipOpenAiEffort) &&
                     interval.Text==options.QuipIntervalSeconds.ToString() && chance.Text==options.QuipChance.ToString() &&
                     stable.Text==options.QuipStableSeconds.ToString() && cooldown.Text==options.QuipCooldownSeconds.ToString() &&
-                    daily.Text==options.QuipDailyLimit.ToString() && quipTokens.Text==options.QuipMaxTokens.ToString() &&
+                    daily.Text==options.QuipDailyLimit.ToString() && quipTokens.Text==options.QuipMaxTokens.ToString() && readSeconds.Text==options.QuipReadSeconds.ToString() &&
                     minChars.Text==options.QuipMinChars.ToString() && maxChars.Text==options.QuipMaxChars.ToString() &&
                     quiet.Text==options.QuipQuiet && rules.Text.Replace("\r\n","\n")==options.QuipRules.Replace("\r\n","\n");
                 preview.IsEnabled=ready;
@@ -515,7 +522,7 @@ namespace UkagakaBangumi
                     QuipDeepSeekEffort=quipEffort[0],QuipOpenAiEffort=quipEffort[1],
                     QuipIntervalSeconds=Number(interval),QuipChance=Number(chance),QuipDailyLimit=Number(daily),
                     QuipStableSeconds=Number(stable),QuipCooldownSeconds=Number(cooldown),
-                    QuipMinChars=Number(minChars),QuipMaxChars=Number(maxChars),QuipMaxTokens=Number(quipTokens),
+                    QuipMinChars=Number(minChars),QuipMaxChars=Number(maxChars),QuipMaxTokens=Number(quipTokens),QuipReadSeconds=Number(readSeconds),
                     QuipQuiet=quiet.Text.Trim(),QuipRules=rules.Text.Trim(),
                     DailyRequests=times,DailyUsd=cost,MaxOutputTokens=output,ChatHotkey=next};
                 CopyVisionOptions(nextOptions);

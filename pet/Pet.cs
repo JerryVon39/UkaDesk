@@ -2315,21 +2315,41 @@ namespace UkagakaBangumi
             ArmBubbleHide();
         }
 
+        internal static double BubbleReadSeconds(int timeIndex,bool reminder,bool quip,int configured,int elements)
+        {
+            if(timeIndex==3)return Double.PositiveInfinity;
+            double minimum=timeIndex==0?6:timeIndex==1?15:30;
+            if(quip && !reminder)
+            {
+                // The separate preference controls the normal reading time.
+                // Keep longer global holds and give dense lines extra time.
+                double requested=Math.Max(5,Math.Min(120,configured));
+                double extra=Math.Ceiling(Math.Max(0,elements-36)/6.0);
+                return Math.Min(120,(timeIndex==0?requested:Math.Max(minimum,requested))+extra);
+            }
+            if(reminder)minimum=Math.Max(15,minimum);
+            return Math.Max(minimum,Math.Min(20,3+elements/8.0));
+        }
+
+        bool BubbleCanExpire()
+        {
+            return BubbleReading && !IsHeld && _seq==null && !_speechIsBubble &&
+                (_typer==null || !_typer.IsEnabled) && !_bubble.IsMouseOver && !_bubble.IsKeyboardFocusWithin &&
+                (_bubbleIsReminder || _dailyPrompt!=DailyPrompt.None || _choices.Visibility!=Visibility.Visible) &&
+                _bubbleTimeIndex!=3;
+        }
+
         void ArmBubbleHide()
         {
             if (_hideTimer != null) _hideTimer.Stop();
-            if (IsHeld || _seq!=null || _speechIsBubble || _bubbleHost.Visibility != Visibility.Visible || (_typer != null && _typer.IsEnabled)
-                || _bubble.IsMouseOver || _bubble.IsKeyboardFocusWithin
-                || (!_bubbleIsReminder && _dailyPrompt == DailyPrompt.None && _choices.Visibility == Visibility.Visible)
-                || _bubbleTimeIndex == 3) return;
+            if (!BubbleCanExpire()) return;
             if (_hideTimer == null)
             {
                 _hideTimer = new DispatcherTimer();
-                _hideTimer.Tick += delegate { _hideTimer.Stop(); if(!IsHeld)DismissBubble(); };
+                _hideTimer.Tick += delegate { _hideTimer.Stop(); if(BubbleCanExpire())DismissBubble(); };
             }
-            double minimum = _bubbleTimeIndex == 0 ? 6 : _bubbleTimeIndex == 1 ? 15 : 30;
-            if (_bubbleIsReminder) minimum = Math.Max(15, minimum);
-            double seconds = Math.Max(minimum, Math.Min(20, 3 + _textElements.Length / 8.0));
+            int configured=_quipOptions==null?18:_quipOptions.QuipReadSeconds;
+            double seconds=BubbleReadSeconds(_bubbleTimeIndex,_bubbleIsReminder,_quipReading,configured,_textElements.Length);
             _hideTimer.Interval = TimeSpan.FromSeconds(seconds);
             _hideTimer.Start();
         }

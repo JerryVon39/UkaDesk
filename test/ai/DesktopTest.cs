@@ -84,6 +84,12 @@ class DesktopTest
     }
     static void Write(string value){Get<TextBox>(Chat,"ai-input").Text=value;}
     static string quipReply,activeApp="code";
+    static bool HasStar {get{return ((FrameworkElement)P("_sourceTag")).Visibility==Visibility.Visible;}}
+    static double ReadSeconds(int mode,bool reminder,bool quip,int configured,int len)
+    {
+        return (double)typeof(PetWindow).GetMethod("BubbleReadSeconds",BindingFlags.Static|BindingFlags.NonPublic)
+            .Invoke(null,new object[]{mode,reminder,quip,configured,len});
+    }
     static bool Quipping{get{return P("_quipRequest")!=null;}}
     static void Due()
     {
@@ -96,11 +102,17 @@ class DesktopTest
     static async Task QuipChecks()
     {
         int prior=calls;
+        Check(ReadSeconds(0,false,true,18,28)==18 && ReadSeconds(0,false,true,18,45)>18,"reading time grows with text length");
+        Check(ReadSeconds(0,false,true,38,18)==38 && ReadSeconds(0,false,false,38,18)==6,"local dialogue timing independent from quips");
+        Check(Double.IsPositiveInfinity(ReadSeconds(3,false,true,18,40)) && ReadSeconds(2,false,true,18,40)>=30,"honor longer and permanent global settings");
+        Check(ReadSeconds(0,true,true,45,20)==15 && ReadSeconds(0,false,true,120,96)==120,"reminder timing and upper bound");
         Tap(Chat,"ai-settings-open");
         Tap(Options,"ai-go-quip");await Task.Delay(150);
         Check(!Get<CheckBox>(Options,"ai-quip-enable").IsChecked.Value && P("_activity")==null,"no sampling before opt in");
         Check(Get<TextBox>(Options,"ai-quip-interval").Text=="600" && Get<TextBox>(Options,"ai-quip-daily").Text=="20","fresh frequency defaults");
+        Check(Get<TextBox>(Options,"ai-quip-reading").Text=="18","new reading default");
         Shot(Options,"defaults");
+        Get<TextBox>(Options,"ai-quip-reading").Text="22";
         Check(Get<ComboBox>(Options,"ai-vision-mode").SelectedIndex==0 && !Get<CheckBox>(Options,"ai-vision-any").IsChecked.Value,"no image sharing on fresh installs");
         Get<CheckBox>(Options,"ai-quip-strict").IsChecked=true;
         Check(!Get<TextBox>(Options,"ai-quip-cooldown").IsEnabled && !Get<TextBox>(Options,"ai-quip-chance").IsEnabled,"fixed scheduling ignores chance and application cooldown");
@@ -132,6 +144,7 @@ class DesktopTest
         Tap(Options,"ai-save");
         Check(Options==null && P("_activity")!=null && calls==prior,"saving enabled starts schedule without request");
         Tap(Chat,"ai-settings-open");Tap(Options,"ai-go-quip");await Task.Delay(120);
+        Check(Get<TextBox>(Options,"ai-quip-reading").Text=="22","reading preference survives restart of settings");
         Shot(Options,"quips");
         Check(Get<Button>(Options,"ai-quip-preview").IsEnabled,"test button only ready for saved preferences");
         Tap(Options,"ai-cancel");Chat.Close();Call("DismissBubble");
@@ -142,19 +155,24 @@ class DesktopTest
         activeApp="code";Set("_userHidden",true);Due();Check(calls==prior && !Quipping,"hidden portrait prevents requests");
         Set("_userHidden",false);Set("_quietUntil",(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds+90);
         Due();Check(calls==prior && !Quipping,"temporary quiet suppresses IO");Set("_quietUntil",0L);
-        quipReply="[smile]趁编译器还在排队，我替你把晚风留在窗边。";
+        quipReply="搭个伴吧，坐一会儿，随手喝点水。\\n[smile]趁编译器还在排队，我替你把晚风留在窗边。";
         Due();Check(Quipping,"schedule reached provider: "+Call("QuipStatus"));
         Call("TickQuips");
         await Wait(()=>!Quipping,"quip settles");
         Check(calls==prior+1 && body.Contains("编程开发") && body.Contains("medium") && !body.Contains("再见。") && !body.Contains("放映结束") && !body.Contains(Fake),"only safe facts and voice, one request at a time");
-        Check((bool)P("_aiLine") && (bool)P("_bubbleIsChatter") && ((TextBlock)P("_sourceText")).Text=="AI 吐槽" && ((string)P("_full")).Contains("晚风"),"native quip and heading");
+        Check((bool)P("_aiLine") && (bool)P("_bubbleIsChatter") && HasStar && (bool)P("_quipReading") && ((string)P("_full")).Contains("晚风"),"one request selected task-related line with a star");
         await Wait(()=>P("_typer")==null || !((DispatcherTimer)P("_typer")).IsEnabled,"quip completes in balloon");
+        Check(((TextBlock)P("_bubbleHeading")).Text.IndexOf("AI",StringComparison.Ordinal)<0,"role name only");
+        var hide=(DispatcherTimer)P("_hideTimer");
+        Check(hide!=null && hide.IsEnabled && hide.Interval.TotalSeconds>=22,"timer armed after typing with chosen seconds");
+        Call("ToggleBubblePin");Check(!hide.IsEnabled,"pinned line stays up");
+        Call("ToggleBubblePin");Check(hide.IsEnabled && hide.Interval.TotalSeconds>=22,"unpin grants new reading time");
         Shot(pet,"quip-bubble");
         Set("_showingVisualQuip",true);Set("_showingQuip",true);Call("SetLineSource",false);
-        Check(((TextBlock)P("_sourceText")).Text=="AI 看图","visual output has a dedicated source tag");
+        Check(HasStar && (bool)P("_quipReading"),"vision uses same star and reading time");
         Shot(pet,"visual-bubble");
         Set("_showingVisualQuip",false);Set("_showingQuip",false);Set("_aiLine",false);Call("SetLineSource",false);
-        Check(((TextBlock)P("_sourceText")).Text=="本地台词","local output has a dedicated source tag");
+        Check(!HasStar && !(bool)P("_quipReading"),"local output has no source badge");
         Shot(pet,"local-bubble");Call("DismissBubble");
         Due();await Wait(()=>!Quipping,"same reply settles");
         Check(calls==prior+2 && !(bool)P("_aiLine") && ((string)Call("QuipStatus")).Contains("过滤"),"repeated line suppressed");
@@ -168,7 +186,10 @@ class DesktopTest
         Call("OpenAiSettings");Tap(Options,"ai-go-usage");await Task.Delay(120);
         Check(Get<TextBlock>(Options,"ai-usage-quips").Text.Contains("168"),"silent filtered and stale usage counted exactly once");
         Shot(Options,"usage");Tap(Options,"ai-go-quip");await Task.Delay(110);Tap(Options,"ai-quip-review");
-        var review=(Window)P("_quipReview");Shot(review,"review");review.Close();
+        var review=(Window)P("_quipReview");
+        var summary=Get<TextBlock>(review,"ai-quip-totals").Text;
+        Check(summary.Contains("已显示 1") && summary.Contains("已过滤 1") && summary.Contains("主动沉默 1") && summary.Contains("其他未显示 1"),"session disposition counts");
+        Shot(review,"review");review.Close();
         Check(((IList)P("_quipReviews")).Count==4 && !((IEnumerable)P("_recentLines")).Cast<string>().Any(v=>v.Contains("晚风留在窗边")),"in-memory results only");
         Tap(Options,"ai-quip-defaults");
         Check(Get<TextBox>(Options,"ai-quip-interval").Text=="600" && Get<TextBox>(Options,"ai-quip-stable").Text=="90" &&
@@ -230,7 +251,7 @@ class DesktopTest
         Check(!((IEnumerable)P("_recentLines")).Cast<string>().Any(x=>x.Contains("放映结束")),"no AI diary entries");
         Check(url.EndsWith("chat/completions") && body.Contains("disabled") && !body.Contains(Fake),"DeepSeek protocol");
         await Wait(()=>P("_typer")==null || !((DispatcherTimer)P("_typer")).IsEnabled,"character finishes speaking");
-        Check(((TextBlock)P("_sourceText")).Text=="AI 聊天","distinct chat badge");
+        Check(HasStar && !(bool)P("_quipReading"),"chat star without quip delay");
         Shot(Chat,"chat");Shot(pet,"bubble");
         Write("还会回来吗？");Tap(Chat,"ai-send");await Wait(()=>!Busy,"second reply");
         Check(History.Count==4 && body.Contains("放映结束"),"multi turn context");
@@ -240,7 +261,7 @@ class DesktopTest
         Tap(Chat,"ai-stop");await Wait(()=>!Busy,"stopped");slow=false;
         Check(History.Count==4,"cancelled turn excluded");
         broken=true;Write("error");Tap(Chat,"ai-send");await Wait(()=>!Busy,"bad stream settles");broken=false;
-        Check((bool)P("_aiLine") && ((TextBlock)P("_sourceText")).Text=="本地回退","provider failure uses labeled local fallback");
+        Check((bool)P("_aiLine") && !HasStar && !(bool)P("_quipReading"),"local fallback never shows a star");
         Check(History.Count==4 && Get<TextBlock>(Chat,"ai-chat-status").Text.Contains("未自动重试"),"failure leaves context and no silent retry");
         Tap(Chat,"ai-clear");Check(History.Count==0 && !(bool)P("_aiLine") && (string)P("_full")=="","clear erases transcript and AI bubble");
         Tap(Chat,"ai-personas-open");

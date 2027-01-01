@@ -196,6 +196,9 @@ static class StorageTest
         Check(a.Today().Requests==0 && !Directory.Exists(Path.Combine(scratch,"isolated-ai")),"read-only first boot leaves the vault absent");
         Check(!options.QuipStrict && options.VisionMode==0 && !options.VisionAnyApp && !options.VisionDisplay &&
             options.CropTop==15 && options.QuipCategories=="","new and prior settings never opt into images");
+        Check(options.QuipReadSeconds==18,"extended reading time by default");
+        Reject(()=>AiStorage.ValidateQuip(new AiOptions{QuipReadSeconds=4}),"reject too short reading time");
+        Reject(()=>AiStorage.ValidateQuip(new AiOptions{QuipReadSeconds=121}),"reject too long reading time");
         var vs=new AiOptions{VisionMode=2,VisionApps="notepad",QuipStrict=true,QuipCategories="studio=编程开发"};
         Reject(()=>b.Save(vs),"explicit recipient required");
         vs.VisionRecipient="openai";vs.VisionApps="";

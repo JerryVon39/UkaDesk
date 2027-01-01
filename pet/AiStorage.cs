@@ -37,6 +37,7 @@ namespace UkagakaBangumi
         public int QuipMinChars { get; set; }
         public int QuipMaxChars { get; set; }
         public int QuipMaxTokens { get; set; }
+        public int QuipReadSeconds { get; set; }
         public string QuipQuiet { get; set; }
         public string QuipRules { get; set; }
         public string QuipProvider { get; set; }
@@ -61,6 +62,7 @@ namespace UkagakaBangumi
             QuipMinChars=15;
             QuipMaxChars=45;
             QuipMaxTokens=512;
+            QuipReadSeconds=18;
             QuipQuiet="";
             QuipRules="";
             QuipCategories=""; VisionApps=""; VisionRecipient=""; CropTop=15;
@@ -375,6 +377,8 @@ namespace UkagakaBangumi
                 throw new Fault("每日吐槽上限应在 0～1000 次之间。");
             if(o.QuipMinChars<4 || o.QuipMaxChars>120 || o.QuipMinChars>o.QuipMaxChars)
                 throw new Fault("吐槽字数应在 4～120 之间，最短不能超过最长。");
+            if(o.QuipReadSeconds<5 || o.QuipReadSeconds>120)
+                throw new Fault("吐槽阅读时长应在 5～120 秒之间。");
             if(o.QuipMaxTokens<128 || o.QuipMaxTokens>4096)
                 throw new Fault("吐槽输出上限应在 128～4096 Token 之间。");
             if(o.QuipQuiet==null || !AiActivity.ValidQuiet(o.QuipQuiet))

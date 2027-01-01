@@ -61,7 +61,7 @@ namespace UkagakaBangumi
                 left=Input(cols,"左侧","crop-left",options.CropLeft.ToString());
                 right=Input(cols,"右侧","crop-right",options.CropRight.ToString());
                 vision.Children.Add(cols);
-                AiText(vision,"定时传图会按吐槽频率发送图片，不会逐张确认。整屏包含其他窗口、通知、私信、账号、密钥和代码，无法识别浏览器隐私页。请检查接收方和画面范围。图像最长边 768 像素，桌宠不落盘。",null,12);
+                AiText(vision,"定时传图会按吐槽频率发送图片，不会逐张确认。整屏包含其他窗口、通知、私信、账号、密钥和代码，无法识别浏览器隐私页。请检查接收方和画面范围。图像最长边 768 像素。仅在本机对比相邻画面的粗略变化，向模型附加简短的变化提示，不保存历史图片。",null,12);
                 allowUpload=pet.CompanionOption(vision,"","ai-confirm-images",options.VisionMode==2,delegate{});
                 var row=new WrapPanel();
                 inspect=pet.UtilityButton(row,"6 秒后本机预览","ai-local-preview",LocalPreview);

@@ -20,7 +20,21 @@ namespace UkagakaBangumi
         CancellationTokenSource _quipRequest;
         DateTime _previewAt, _quipRetry, _quipAfterChat;
         string _quipNote;
-        int _quipErrors, _quipAngle;
+        int _quipErrors;
+        readonly AiSceneChange _scene=new AiSceneChange();
+        IntPtr _sceneWindow,_sceneDisplay;
+        System.Drawing.Rectangle _sceneRegion;
+        void ClearScene()
+        {
+            _scene.Clear();_sceneWindow=_sceneDisplay=IntPtr.Zero;
+            _sceneRegion=System.Drawing.Rectangle.Empty;
+        }
+        string SceneHint(AiWindowCapture frame)
+        {
+            if(_sceneDisplay!=frame.DisplayHandle || _sceneRegion!=frame.SourceRegion)ClearScene();
+            _sceneWindow=frame.WindowHandle;_sceneDisplay=frame.DisplayHandle;_sceneRegion=frame.SourceRegion;
+            return _scene.Observe(frame.Jpeg,frame.WindowHandle,frame.OwnerPid,DateTime.Now);
+        }
         bool _quipInvalid, _showingQuip, _showingVisualQuip;
         string _quipHold;
         internal bool VisionActive {get{return _quipOptions!=null && _quipOptions.VisionMode==2;}}
@@ -50,6 +64,7 @@ namespace UkagakaBangumi
 
         void StopQuips()
         {
+            ClearScene();
             if(_quipTimer!=null)_quipTimer.Stop();
             _previewAt=default(DateTime);
             _activity=null;_quipOptions=null;_quipHold=null;
@@ -82,6 +97,7 @@ namespace UkagakaBangumi
         }
         void InvalidateQuip()
         {
+            ClearScene();
             _quipInvalid=true;
             _previewAt=default(DateTime);
         }
@@ -122,6 +138,8 @@ namespace UkagakaBangumi
             if(o==null || _activity==null || _closing)return;
             try{
                 var now=DateTime.Now;
+                if(_sceneWindow!=IntPtr.Zero && (_sceneWindow!=GetForegroundWindow() || AmbientQuiet ||
+                   _userHidden || _autoHidden || _screenBlock!=null || _localVisionBusy))ClearScene();
                 if(_quipRequest!=null){
                     if(!_quipInvalid && !_activity.Current(o,_quipForeground(),now))_quipInvalid=true;
                     return;
@@ -137,6 +155,7 @@ namespace UkagakaBangumi
                 bool ready=QuipAvailable(preview);
                 _quipHold=ready?null:QuipBlocked();
                 string exe=_screenBlock==null && !_userHidden && !_autoHidden && !AmbientQuiet ? _quipForeground():null;
+                if(_sceneWindow!=IntPtr.Zero && !AiWindowCapture.Allowed(exe,o.VisionApps,o.VisionAnyApp))ClearScene();
                 if(!_activity.Tick(o,exe,now,ready,preview,out category,out seconds)){
                     if(preview){_quipNote="本次未请求。"+_activity.Status;RefreshQuipStatus();}
                     return;
@@ -163,18 +182,14 @@ namespace UkagakaBangumi
             var clock=Stopwatch.StartNew();
             try{
                 string persona=AiPersonaKey();
-                string prompt=AiQuipText.Prompt(AiPersonaPrompt(),o.QuipMinChars,o.QuipMaxChars,visual);
-                if(visual){
-                    string[] angles={"找一个最能说明当前活动的细节，给个意外的短评。","换个角度，找出画面里有趣的反差，别描述无关背景。","围绕显眼的对象打个比方，别只说颜色或壁纸。"};
-                    prompt+="\n"+angles[_quipAngle++%angles.Length];
-                }
+                string prompt=AiQuipText.Prompt(AiPersonaPrompt(),o.QuipMinChars,o.QuipMaxChars,visual,_recentQuips);
                 var messages=new List<AiMessage>{new AiMessage("user",AiQuipText.Facts(category,seconds))};
                 string key=AiVault.GetKey(provider);
                 if(String.IsNullOrEmpty(key))throw new InvalidOperationException("请为吐槽模型填写密钥。");
                 if(AiConversation.ContainsSecret(prompt)||prompt.Contains(key))throw new InvalidOperationException("请检查人格中的敏感内容。");
                 if(!_activity.Current(o,_quipForeground(),DateTime.Now)){outcome="前台已切换，未发送";return;}
                 int bound=AiConversation.Bound(prompt,messages);
-                if(visual)bound+=AiProvider.ImageTokenBound(AiModel(provider),768,768);
+                if(visual)bound+=AiProvider.ImageTokenBound(AiModel(provider),768,768)+200;
                 ticket=AiVault.ReserveQuip(provider,bound,o.QuipMaxTokens);
                 if(visual){
                     if(provider!=o.VisionRecipient){outcome="传图授权已变化，未发送";return;}
@@ -185,6 +200,9 @@ namespace UkagakaBangumi
                         AiPersonaKey()!=persona || !capture.Current()){
                         outcome="场景已变，未发送截图";return;
                     }
+                    string change=SceneHint(capture);
+                    if(!String.IsNullOrEmpty(change))messages[0]=new AiMessage("user",messages[0].Text+" "+change);
+                    if(!capture.Current()){ClearScene();outcome="场景已变，未发送截图";return;}
                 }
                 string effort=provider=="openai"?o.QuipOpenAiEffort:o.QuipDeepSeekEffort;
                 var pending=AiProvider.QuipAsync(AiModel(provider),key,effort,prompt,messages,
@@ -200,10 +218,9 @@ namespace UkagakaBangumi
                 string text,mood;
                 if(reply.Text.Trim()=="[SKIP]"){outcome="角色选择安静";return;}
                 string reason="疑似敏感内容";
-                if(reply.Text.Contains(key)|| !AiQuipText.Accept(reply.Text,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood,out reason,visual)){
-                    outcome=reason+"，已过滤";return;
+                if(reply.Text.Contains(key)|| !AiQuipText.Select(reply.Text,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood,out reason,visual)){
+                    outcome=reason=="角色选择安静"?reason:reason+"，已过滤";return;
                 }
-                if(!AiQuipText.OnTopic(text,category,visual)){outcome="话题过泛，已过滤";return;}
                 _speakingChatter=true;_showingQuip=true;_showingVisualQuip=visual;
                 try{
                     if(!SayAi(text,mood)){outcome="气泡正忙，未显示";return;}
@@ -219,6 +236,7 @@ namespace UkagakaBangumi
             catch{outcome="生成失败";}
             finally{
                 if(capture!=null)capture.Dispose();
+                if(visual && (reply==null || _quipInvalid))ClearScene();
                 if(scheduler==_activity)scheduler.Complete(visible!=null);
                 if(ticket!=null){
                     try{
@@ -241,23 +259,47 @@ namespace UkagakaBangumi
                         _quipReviews.Insert(0,_quipNote+"  ·  "+(preview?"试吐槽":"自动")+"  ·  "+(visual?(o.VisionDisplay?"整屏":"窗口"):"文字")+"  ·  "+category+
                             "\n"+AiTitle(provider)+"  ·  "+clock.Elapsed.TotalSeconds.ToString("0.0")+" 秒"+
                             (visible==null?"":"\n"+visible)+(usage==null?"":"\n"+usage));
-                        if(_quipReviews.Count>5)_quipReviews.RemoveAt(5);
+                        if(_quipReviews.Count>30)_quipReviews.RemoveAt(30);
+                        CountQuip(outcome,visible!=null);
                     }
                     RefreshQuipStatus();
                 }
             }
         }
 
+        // No rejected text or activity log on disk. Session counts are
+        // independent of the bounded list of recent receipts.
+        int _sessionShown,_sessionFiltered,_sessionSilent,_sessionOther;
+        readonly Dictionary<string,int> _filterCounts=new Dictionary<string,int>();
+        void CountQuip(string outcome,bool shown)
+        {
+            if(shown){_sessionShown++;return;}
+            if(outcome=="角色选择安静"){_sessionSilent++;return;}
+            const string end="，已过滤";
+            if(!outcome.EndsWith(end,StringComparison.Ordinal)){_sessionOther++;return;}
+            _sessionFiltered++;
+            string reason=outcome.Substring(0,outcome.Length-end.Length);
+            int n;_filterCounts.TryGetValue(reason,out n);_filterCounts[reason]=n+1;
+        }
+        string QuipCounts()
+        {
+            var reasons=new List<string>();
+            foreach(var pair in _filterCounts)reasons.Add(pair.Key+" "+pair.Value);
+            return "已显示 "+_sessionShown+"   ·   已过滤 "+_sessionFiltered+"   ·   主动沉默 "+_sessionSilent+
+                "   ·   其他未显示 "+_sessionOther+(reasons.Count==0?"":"\n"+String.Join("   /   ",reasons));
+        }
         void OpenQuipReview()
         {
             if(_quipReview!=null){BringUtilityForward(_quipReview);return;}
             StackPanel list;
             var win=_quipReview=UtilityWindow("UkaDesk · 本次吐槽记录",out list);
-            AiId(win,"quip-history");win.Width=515;
+            AiId(win,"quip-history");win.Width=570;
             AiText(list,"本次吐槽记录","quip-history-title",19,true);
-            AiText(list,"最多显示最近 5 次调用，退出后清空。只记录已经显示的正文。",null,12);
+            var summary=AiText(list,QuipCounts(),"quip-totals",13,true);
+            AiText(list,"统计本次启动后的调用，下面列出最近 30 次。退出后清空，不保留被过滤的正文。",null,12);
             Action refresh=delegate{
-                while(list.Children.Count>3)list.Children.RemoveAt(3);
+                summary.Text=QuipCounts();
+                while(list.Children.Count>4)list.Children.RemoveAt(4);
                 if(_quipReviews.Count==0)AiText(list,"本次启动后还没有调用。",null);
                 foreach(string item in _quipReviews){
                     var p=new StackPanel();

@@ -337,23 +337,16 @@ namespace UkagakaBangumi {
             b.IsKeyboardFocusedChanged+=delegate{PaintBubbleControl(b);};
             PaintBubbleControl(b);
         }
-        Border _sourceTag;
-        TextBlock _sourceText;
+        // Use the portrait badge slot for a single non-interactive gold star.
+        // The actual line source stays available to assistive technology.
+        Path _sourceTag;
+        bool _quipReading;
         void SetLineSource(bool reminder)
         {
-            if(_sourceTag==null)return;
-            _sourceTag.Visibility=reminder?Visibility.Collapsed:Visibility.Visible;
-            bool ai=_aiLine && !_localAiFallback;
-            _sourceText.Text=ai?(_showingQuip?(_showingVisualQuip?"AI 看图":"AI 吐槽"):"AI 聊天"):_localAiFallback?"本地回退":"本地台词";
-            _sourceTag.ToolTip=ai?(_showingQuip?(_showingVisualQuip?"本条由模型结合截图生成":"本条由模型根据活动类别生成，未截图"):"AI 聊天回复"):"本机台词，未由模型生成";
-            AutomationProperties.SetName(_sourceTag,_sourceText.Text);
-            if(SystemParameters.HighContrast){
-                _sourceTag.Background=SystemColors.HighlightBrush;
-                _sourceText.Foreground=SystemColors.HighlightTextBrush;
-            }else{
-                _sourceTag.Background=Tint(ai?(_showingVisualQuip?"#6F36AE":"#B21C61"):"#46576A");
-                _sourceText.Foreground=Brushes.White;
-            }
+            bool generated=_aiLine && !_localAiFallback && !reminder;
+            _quipReading=generated && _showingQuip;
+            _sourceTag.Visibility=generated?Visibility.Visible:Visibility.Collapsed;
+            AutomationProperties.SetName(_sourceTag,!generated?"":_showingVisualQuip?"看图生成":_showingQuip?"主动吐槽":"聊天回复");
         }
         void DressBubble(){
             if(_channel==null)return;
@@ -361,6 +354,8 @@ namespace UkagakaBangumi {
             bool vivid=SpeakerStyle,night=InNight;
             bool access=SystemParameters.HighContrast;
             var p=CharacterColors;
+            _sourceTag.Fill=access?SystemColors.WindowTextBrush:Tint(night?"#FFDC76":"#FFCC49");
+            _sourceTag.Stroke=access?SystemColors.WindowTextBrush:Tint(night?"#E7AB41":"#A96A10");
             _channel.Badge=vivid?p.badge:null;
             _channel.Accent=vivid?p.accent:null;
             _channel.Paint(night,_bubbleIsReminder && !_agentLineVisible);
@@ -412,10 +407,12 @@ namespace UkagakaBangumi {
             DockPanel.SetDock(_bubbleNext,Dock.Right);header.Children.Add(_bubbleNext);
             _channel=new SignalIcon{Margin=new Thickness(0,0,6,1)};
             DockPanel.SetDock(_channel,Dock.Left);header.Children.Add(_channel);
-            _sourceText=new TextBlock{FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=11.5,FontWeight=FontWeights.SemiBold,
-                TextWrapping=TextWrapping.NoWrap,VerticalAlignment=VerticalAlignment.Center};
-            _sourceTag=new Border{Child=_sourceText,CornerRadius=new CornerRadius(5),Margin=new Thickness(0,0,6,0),
-                Padding=new Thickness(6,2,6,2),Visibility=Visibility.Collapsed,VerticalAlignment=VerticalAlignment.Center};
+            _sourceTag=new Path{
+                Data=Geometry.Parse("M7,0.7 L8.98,4.77 13.45,5.41 10.22,8.55 10.99,13.00 7,10.9 3.01,13.00 3.78,8.55 0.55,5.41 5.02,4.77 Z"),
+                Width=14, Height=14, Stretch=Stretch.Uniform, StrokeThickness=.85, StrokeLineJoin=PenLineJoin.Round,
+                IsHitTestVisible=false, Focusable=false, Visibility=Visibility.Collapsed,
+                Margin=new Thickness(0,0,5,1),VerticalAlignment=VerticalAlignment.Center
+            };
             AutomationProperties.SetAutomationId(_sourceTag,"bubble-source");
             DockPanel.SetDock(_sourceTag,Dock.Left);header.Children.Add(_sourceTag);
             DockPanel.SetDock(_bubbleHeading,Dock.Left);header.Children.Add(_bubbleHeading);

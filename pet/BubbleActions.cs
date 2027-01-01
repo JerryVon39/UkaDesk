@@ -172,8 +172,7 @@ namespace UkagakaBangumi
         }
         void ApplyToolLayout(){
             bool multi=_bubbleNext.Visibility==Visibility.Visible;
-            bool tagged=_sourceTag!=null && _sourceTag.Visibility==Visibility.Visible;
-            bool lower=LineTools.Compact(BubbleMaxW,multi,_bubbleIsReminder) || (tagged && ! _aiLine && BubbleMaxW<298);
+            bool lower=LineTools.Compact(BubbleMaxW,multi,_bubbleIsReminder);
             _toolFooter.Visibility=lower?Visibility.Visible:Visibility.Collapsed;
             if(lower){
                 MoveTool(_lineTools.Row,_toolFooter,0,Dock.Right);
@@ -182,12 +181,10 @@ namespace UkagakaBangumi
                 MoveTool(_lineTools.Row,_toolHeader,1,Dock.Right);
                 MoveTool(_bubbleNext,_toolHeader,2,Dock.Right);
             }
-            if(SpeakerStyle && (_bubbleIsReminder || CharacterColors.badge!="none") && (!_bubbleIsReminder || BubbleMaxW>=215 || _bubbleHeading.Text.Length<6))
+            if(_sourceTag.Visibility!=Visibility.Visible && SpeakerStyle && (_bubbleIsReminder || CharacterColors.badge!="none") && (!_bubbleIsReminder || BubbleMaxW>=215 || _bubbleHeading.Text.Length<6))
                 _channel.Visibility=Visibility.Visible;
             else _channel.Visibility=Visibility.Collapsed;
             double minimum=ToolMinimum(SpeakerStyle,SpeakerStyle && CharacterColors.badge=="tv",lower,multi,_bubbleIsReminder);
-            if(tagged && BubbleMaxW<315)_channel.Visibility=Visibility.Collapsed;
-            if(tagged)minimum=Math.Max(minimum,lower?204:(_aiLine?239:287));
             _bubble.MinWidth=Math.Min(BubbleMaxW,minimum);
             _bubbleNotice.Foreground=SystemParameters.HighContrast?SystemColors.WindowTextBrush:SpeakerStyle?Tint(CharacterColors.accent):ActiveBubbleTheme.Accent;
             UpdateLineTools();
@@ -207,7 +204,8 @@ namespace UkagakaBangumi
         }
         void ResetLineTools(){
             _bubblePinned=false;_displayedRevision=-1;_displayedOwner=null;
-            _displayedLine=default(Line);_aiLine=false;
+            _displayedLine=default(Line);_aiLine=false;_quipReading=false;
+            if(_sourceTag!=null)_sourceTag.Visibility=Visibility.Collapsed;
             if(_bubbleNotice!=null){_bubbleNotice.Text="";_bubbleNotice.Visibility=Visibility.Collapsed;}
         }
         void ToggleBubblePin(){
