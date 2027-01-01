@@ -195,7 +195,7 @@ namespace UkagakaBangumi
 
         void OfferChatter(Action speak, bool hourly = false)
         {
-            if (!IsVisible || (hourly ? !_hourlyChatter : !_idleChatter) || AmbientDialogueQuiet) return;
+            if (_aiChat!=null || !IsVisible || (hourly ? !_hourlyChatter : !_idleChatter) || AmbientDialogueQuiet) return;
             long now = UnixNow();
             if (_pendingChatter != null && _pendingHour && !hourly && now < _chatterExpires && _hourlyChatter) return;
             _pendingChatter = speak;
@@ -207,7 +207,7 @@ namespace UkagakaBangumi
         void TryChatter()
         {
             if (_pendingChatter == null) return;
-            if (!IsVisible || UnixNow() >= _chatterExpires || (_pendingHour ? !_hourlyChatter : !_idleChatter) || AmbientDialogueQuiet)
+            if (_aiChat!=null || !IsVisible || UnixNow() >= _chatterExpires || (_pendingHour ? !_hourlyChatter : !_idleChatter) || AmbientDialogueQuiet)
             {
                 _pendingChatter = null;
                 return;

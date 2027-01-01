@@ -1,0 +1,344 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace UkagakaBangumi
+{
+    internal sealed class AiOptions
+    {
+        public bool Enabled { get; set; }
+        public string Provider { get; set; }
+        public string DeepSeekEffort { get; set; }
+        public string OpenAiEffort { get; set; }
+        public string ChatHotkey { get; set; }
+        public int MaxOutputTokens { get; set; }
+        public int DailyRequests { get; set; }
+        public decimal DailyUsd { get; set; }
+
+        public AiOptions()
+        {
+            Provider="deepseek";
+            DeepSeekEffort="low";
+            OpenAiEffort="medium";
+            ChatHotkey="";
+            MaxOutputTokens=2048;
+            DailyRequests=50;
+            DailyUsd=1m;
+        }
+    }
+
+    internal sealed class AiUsage
+    {
+        public string Day { get; set; }
+        public int Requests { get; set; }
+        public int EstimatedRequests { get; set; }
+        public long InputTokens { get; set; }
+        public long OutputTokens { get; set; }
+        public long CachedTokens { get; set; }
+        public decimal CostUsd { get; set; }
+    }
+
+    internal sealed class AiReservation
+    {
+        internal readonly AiStorage Owner;
+        internal readonly string Day, Provider;
+        internal readonly decimal Amount;
+        internal bool Closed;
+        internal AiReservation(AiStorage owner,string day,string provider,decimal amount)
+        {
+            Owner=owner; Day=day; Provider=provider; Amount=amount;
+        }
+    }
+
+    // Per Windows user and installation. Nothing is saved inside the portable
+    // folder, exported with a library, or made available through the web panel.
+    internal sealed class AiStorage
+    {
+        const string Settings="options", Meter="usage";
+        const string StorageError="无法安全访问本机 AI 设置，请检查当前账户的存储权限。";
+        const string OpenError="无法解密本机 AI 数据。请使用原 Windows 账户，或清除后重新填写对应密钥。";
+        const int Limit=65536;
+        readonly string root, instance;
+        readonly Func<DateTime> localNow;
+        static readonly UTF8Encoding Utf=new UTF8Encoding(false,true);
+        static readonly object Gate=new object();
+        sealed class Fault : InvalidOperationException { public Fault(string message):base(message){} }
+
+        internal AiStorage(string appRoot):this(appRoot,()=>DateTime.Now){}
+        internal AiStorage(string appRoot,Func<DateTime> clock)
+        {
+            try
+            {
+                string app=LocalPath(appRoot);
+                string qa=Environment.GetEnvironmentVariable("QA_OUT");
+                string folder;
+                if(qa!=null)
+                {
+                    // Tests never fall back to a real user's vault.
+                    folder=Path.Combine(LocalPath(qa),"isolated-ai");
+                }
+                else
+                {
+                    string local=LocalPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+                    folder=Path.Combine(local,"UkaDesk","AI");
+                    // A user may have unpacked the portable edition directly
+                    // under LocalAppData\\UkaDesk. Keep credentials outside it.
+                    if(folder.Equals(app,StringComparison.OrdinalIgnoreCase) ||
+                       folder.StartsWith(app+"\\",StringComparison.OrdinalIgnoreCase))
+                        folder=Path.Combine(local,"UkaDesk.AI");
+                }
+                using(var sha=SHA256.Create())
+                    instance=BitConverter.ToString(sha.ComputeHash(Utf.GetBytes(app.ToLowerInvariant()))).Replace("-","").ToLowerInvariant();
+                root=Path.Combine(folder,instance);
+                if(root.StartsWith(app+"\\",StringComparison.OrdinalIgnoreCase) ||
+                   root.Equals(app,StringComparison.OrdinalIgnoreCase))throw new Fault(StorageError);
+                localNow=clock;
+            }
+            catch(Exception){throw new Fault(StorageError);}
+        }
+
+        static string LocalPath(string value)
+        {
+            if(String.IsNullOrWhiteSpace(value) || value.Length<3 || value[1]!=':' ||
+                (value[2]!='\\' && value[2]!='/'))throw new Fault(StorageError);
+            string full=Path.GetFullPath(value);
+            if(new DriveInfo(Path.GetPathRoot(full)).DriveType==DriveType.Network)throw new Fault(StorageError);
+            return full.TrimEnd('\\');
+        }
+
+        static bool Exists(string path,bool directory)
+        {
+            try
+            {
+                var attr=File.GetAttributes(path);
+                if((attr&FileAttributes.ReparsePoint)!=0 || ((attr&FileAttributes.Directory)!=0)!=directory)
+                    throw new Fault(StorageError);
+                return true;
+            }
+            catch(FileNotFoundException){return false;}
+            catch(DirectoryNotFoundException){return false;}
+        }
+
+        T Locked<T>(Func<T> action,bool create=true)
+        {
+            lock(Gate)
+            {
+                try
+                {
+                    for(string p=root;!String.IsNullOrEmpty(p);p=Path.GetDirectoryName(p))Exists(p,true);
+                    if(!create && !Exists(root,true))return action();
+                    Directory.CreateDirectory(root);
+                    string handle=Path.Combine(root,"write.lock");
+                    Exists(handle,false);
+                    for(int i=0;;i++)
+                    {
+                        FileStream file;
+                        try { file=new FileStream(handle,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
+                        catch(IOException)
+                        {
+                            if(i>=20)throw new Fault("AI 设置正在使用，请稍后重试。");
+                            Thread.Sleep(15);
+                            continue;
+                        }
+                        using(file)return action();
+                    }
+                }
+                catch(Fault){throw;}
+                catch(CryptographicException){throw new Fault(OpenError);}
+                catch(Exception){throw new Fault(StorageError);}
+            }
+        }
+
+        static void ValidateProvider(string provider)
+        {
+            if(provider!="openai" && provider!="deepseek")throw new Fault("请选择支持的模型服务。");
+        }
+        static string Key(string provider){ValidateProvider(provider);return "key-"+provider;}
+        string FileName(string purpose){return Path.Combine(root,purpose+".bin");}
+        byte[] Entropy(string purpose){return Utf.GetBytes("UkaDesk/AI/v1/"+instance+"/"+purpose);}
+
+        string Read(string purpose)
+        {
+            string path=FileName(purpose);
+            if(!Exists(path,false))return null;
+            byte[] encrypted;
+            using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var input=new BinaryReader(f))
+            {
+                if(f.Length<=0 || f.Length>Limit)throw new Fault(StorageError);
+                encrypted=input.ReadBytes((int)f.Length);
+            }
+            var clear=ProtectedData.Unprotect(encrypted,Entropy(purpose),DataProtectionScope.CurrentUser);
+            try {return Utf.GetString(clear);}
+            finally {Array.Clear(clear,0,clear.Length);}
+        }
+
+        void Write(string purpose,string content)
+        {
+            string final=FileName(purpose);
+            string temporary=Path.Combine(root,Guid.NewGuid().ToString("N")+".tmp");
+            byte[] clear=Utf.GetBytes(content), encrypted;
+            try { encrypted=ProtectedData.Protect(clear,Entropy(purpose),DataProtectionScope.CurrentUser); }
+            finally {Array.Clear(clear,0,clear.Length);}
+            if(encrypted.Length>Limit)throw new Fault(StorageError);
+            bool created=false;
+            try
+            {
+                using(var f=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                {
+                    created=true;
+                    f.Write(encrypted,0,encrypted.Length);
+                    f.Flush(true);
+                }
+                if(Exists(final,false))File.Replace(temporary,final,null);
+                else File.Move(temporary,final);
+                created=false;
+            }
+            finally {if(created)File.Delete(temporary);}
+        }
+
+        static void ValidateKey(string key)
+        {
+            if(String.IsNullOrEmpty(key)||key.Length>4096)throw new Fault("密钥长度无效。");
+            foreach(char c in key)
+                if(c<33 || c>126)throw new Fault("密钥不能含空格、换行或非 ASCII 字符。");
+        }
+        internal bool HasKey(string provider)
+        {
+            return Locked(()=>Exists(FileName(Key(provider)),false),false);
+        }
+        internal string GetKey(string provider)
+        {
+            return Locked(()=>{
+                var key=Read(Key(provider));
+                if(key!=null)ValidateKey(key);
+                return key;
+            },false);
+        }
+        internal void SetKey(string provider,string key)
+        {
+            string purpose=Key(provider);
+            if(String.IsNullOrWhiteSpace(key))return;
+            ValidateKey(key);
+            Locked(()=>{Write(purpose,key);return true;});
+        }
+        internal void ClearKey(string provider)
+        {
+            Locked(()=>{
+                string file=FileName(Key(provider));
+                if(Exists(file,false))File.Delete(file);
+                return true;
+            },false);
+        }
+
+        static void Validate(AiOptions options)
+        {
+            if(options==null)throw new Fault("无法读取 AI 设置。");
+            ValidateProvider(options.Provider);
+            if(Array.IndexOf(new[]{"none","low","high","max"},options.DeepSeekEffort)<0 ||
+               Array.IndexOf(new[]{"low","medium","high","xhigh","max"},options.OpenAiEffort)<0)
+                throw new Fault("当前模型不支持该思考强度。");
+            if(options.ChatHotkey==null || options.ChatHotkey.Length>1 ||
+               (options.ChatHotkey.Length==1 && (options.ChatHotkey[0]<'A'||options.ChatHotkey[0]>'Z')))
+                throw new Fault("快捷键请使用一个大写英文字母，留空关闭。");
+            if(options.DailyRequests<0 || options.DailyRequests>10000 || options.DailyUsd<0 || options.DailyUsd>10000)
+                throw new Fault("每日上限应在 0～10000 之间。");
+            if(options.MaxOutputTokens<256 || options.MaxOutputTokens>8192)
+                throw new Fault("每次最大输出应在 256～8192 个 token 之间。");
+        }
+        static JavaScriptSerializer Json(){return new JavaScriptSerializer{MaxJsonLength=Limit,RecursionLimit=4};}
+        AiOptions Options()
+        {
+            var data=Read(Settings);
+            var options=data==null?new AiOptions():Json().Deserialize<AiOptions>(data);
+            Validate(options);
+            return options;
+        }
+        internal AiOptions Load(){return Locked(Options,false);}
+        internal void Save(AiOptions options)
+        {
+            Locked(()=>{Validate(options);Write(Settings,Json().Serialize(options));return true;});
+        }
+
+        // USD per 1M tokens. Peak DeepSeek rates, OpenAI Standard tier with
+        // its long-context threshold. Prompt tokens already include cache hits.
+        internal static decimal Estimate(string provider,int inputTokens,int outputTokens,int cachedTokens)
+        {
+            ValidateProvider(provider);
+            if(inputTokens<0 || outputTokens<0 || cachedTokens<0 || cachedTokens>inputTokens)
+                throw new Fault("模型返回的用量无效。");
+            bool flash=provider=="deepseek",longContext=inputTokens>272000;
+            decimal input=flash?0.30m:longContext?16m:8m;
+            decimal cached=flash?0.006m:longContext?0.80m:0.40m;
+            decimal output=flash?1.20m:longContext?60m:40m;
+            return ((inputTokens-cachedTokens)*input+cachedTokens*cached+outputTokens*output)/1000000m;
+        }
+
+        AiUsage MeterForToday()
+        {
+            var today=localNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+            string raw=Read(Meter);
+            if(raw==null)return new AiUsage{Day=today};
+            var m=Json().Deserialize<AiUsage>(raw);
+            if(m==null || String.IsNullOrEmpty(m.Day) || m.Requests<0 || m.EstimatedRequests<0 ||
+               m.EstimatedRequests>m.Requests || m.InputTokens<0 || m.OutputTokens<0 ||
+               m.CachedTokens<0 || m.CachedTokens>m.InputTokens || m.CostUsd<0)throw new Fault(StorageError);
+            return m.Day==today?m:new AiUsage{Day=today};
+        }
+
+        internal AiUsage Today(){return Locked(MeterForToday,false);}
+        internal AiReservation Reserve(string provider,int inputUpperBound,int outputUpperBound)
+        {
+            return Locked(()=>{
+                ValidateProvider(provider);
+                var options=Options();
+                if(!options.Enabled)throw new Fault("请先开启 AI 功能并保存。");
+                if(options.Provider!=provider)throw new Fault("模型已切换，请重新发送。");
+                if(inputUpperBound<0 || outputUpperBound<1 || outputUpperBound>options.MaxOutputTokens)
+                    throw new Fault("请求与当前输出上限不符，请重新发送。");
+                var m=MeterForToday();
+                if(m.Requests>=options.DailyRequests)throw new Fault("已达本机今日 AI 请求次数上限。");
+                var cost=Estimate(provider,inputUpperBound,outputUpperBound,0);
+                if(m.CostUsd+cost>options.DailyUsd)throw new Fault("预计会超过本机今日 AI 预算。可降低输出上限或调整预算。");
+                // Commit before dispatch. If the process exits without receiving
+                // usage, retain the reservation instead of assuming a free call.
+                m.Requests++;m.EstimatedRequests++;m.CostUsd+=cost;
+                Write(Meter,Json().Serialize(m));
+                return new AiReservation(this,m.Day,provider,cost);
+            });
+        }
+
+        internal void Finish(AiReservation reservation,int inputTokens,int outputTokens,int cachedTokens)
+        {
+            Settle(reservation,false,inputTokens,outputTokens,cachedTokens);
+        }
+        // Only release calls the transport has definitely not sent.
+        internal void Release(AiReservation reservation){Settle(reservation,true,0,0,0);}
+        void Settle(AiReservation r,bool release,int input,int output,int cached)
+        {
+            Locked(()=>{
+                if(r==null || r.Owner!=this)throw new Fault("请求记录与当前实例不符。");
+                if(r.Closed)return false;
+                var m=MeterForToday();
+                if(r.Day!=m.Day || input<0 || output<0 || cached<0 || cached>input)
+                {
+                    r.Closed=true;return false;
+                }
+                if(m.EstimatedRequests==0 || r.Amount>m.CostUsd)throw new Fault("请求记录需要重新核对。");
+                m.EstimatedRequests--;m.CostUsd-=r.Amount;
+                if(release)m.Requests--;
+                else
+                {
+                    m.InputTokens+=input;m.OutputTokens+=output;m.CachedTokens+=cached;
+                    m.CostUsd+=Estimate(r.Provider,input,output,cached);
+                }
+                Write(Meter,Json().Serialize(m));
+                r.Closed=true;return true;
+            });
+        }
+    }
+}

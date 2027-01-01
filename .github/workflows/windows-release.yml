@@ -31,6 +31,8 @@ jobs:
         run: node tools/ci.mjs
       - name: Check local agent events using synthetic data
         run: ./test/agent/check.ps1
+      - name: Check manual AI chat offline with synthetic keys
+        run: ./test/ai/check.ps1
       - name: Prepare isolated Chrome for Testing
         run: node tools/setup_ui_browser.mjs
       - name: Check panel interactions in guest mode

@@ -70,6 +70,9 @@ namespace UkagakaBangumi
                 case "reset": ResetPositionFromMenu(); break;
                 case "quit": BeginQuit(); break;
                 case "chat": ChatWithTiara(); break;
+                case "ai-chat": OpenAiChat();break;
+                case "ai-settings": OpenAiSettings();break;
+                case "ai-personas": OpenAiPersonas();break;
                 case "head": NadeSay(); break;
                 case "visit": InviteToTea(); break;
                 case "duty": OpenFocus(true); break;

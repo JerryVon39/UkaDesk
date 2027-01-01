@@ -57,7 +57,7 @@ const DIRS = [
 /** 根目录下的散文件 */
 const FILES = [
   'server.mjs', 'package.json', 'README.md', '启动UkaDesk.bat', '打开番组表.bat', '停止UkaDesk.bat', '启动TIARA.bat', '停止TIARA.bat',
-  'ghost/master/descript.txt', 'docs/images/shiori-half.png', 'docs/images/shiori-full.png', 'docs/DEVELOPMENT.md', 'docs/CHANGELOG.md', 'docs/PERSONA-TRIAL.md',
+  'ghost/master/descript.txt', 'docs/images/shiori-half.png', 'docs/images/shiori-full.png', 'docs/AI-CHAT.md', 'docs/DEVELOPMENT.md', 'docs/CHANGELOG.md', 'docs/PERSONA-TRIAL.md',
 ];
 /** 永不打包 */
 const SKIP_EXT = new Set(['.log', '.bak', '.tmp', '.zip', '.exe']);
@@ -155,6 +155,8 @@ files.push({ name: 'runtime/node.exe', data: fs.readFileSync(nodeExe) });
 
 const guide = `UkaDesk 便携版 v${pkg.version}
 =====================================
+
+AI 聊天开发预览（默认关闭）。请单独解压，避免覆盖稳定版。首次使用详见 docs/AI-CHAT.md。
 
 一、怎么用
   1) 解压整个压缩包到可写目录，支持中文和空格。

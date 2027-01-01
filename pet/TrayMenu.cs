@@ -14,7 +14,7 @@ namespace UkagakaBangumi
         {
             bool Compact { get { return page=="tray" || page=="fullscreen"; } }
             double PreferredWidth { get { return Compact ? 286 : 300; } }
-            double PreferredHeight { get { return Compact ? 342 : 402; } }
+            double PreferredHeight { get { return Compact ? 342 : 440; } }
             bool savingChoice;
             string trayError;
 

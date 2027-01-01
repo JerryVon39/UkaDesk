@@ -36,6 +36,8 @@ const refs = [
   path.join(fwDir, 'System.Xaml.dll'),
   path.join(fwDir, 'System.Web.Extensions.dll'), // JavaScriptSerializer：读 talks.json / state.json
   path.join(fwDir, 'System.Core.dll'),
+  path.join(fwDir, 'System.Security.dll'),
+  path.join(fwDir, 'System.Net.Http.dll'),
   path.join(fwDir, 'System.dll'),
   path.join(fwDir, 'System.Drawing.dll'),        // 托盘图标
   path.join(fwDir, 'System.Windows.Forms.dll'),  // NotifyIcon：托盘菜单

@@ -455,6 +455,7 @@ namespace UkagakaBangumi
                     source.AddHook(ReminderPowerHook);
                     source.AddHook(DesktopWindowHook);
                     ApplyRecallHotkey(source.Handle);
+                StartAiShortcut(source.Handle);
                 }
             };
             Loaded += delegate
@@ -934,6 +935,11 @@ namespace UkagakaBangumi
             };
             _bubbleHost.Children.Add(_bubble);
             // 点气泡＝把这句话立刻显示完（打字机太慢时的手感补偿）
+            _bubbleText.MouseLeftButtonDown += delegate(object sender,MouseButtonEventArgs e)
+            {
+                if(e.ClickCount==2 && !_bubbleIsReminder && BubbleReading && !_closing)
+                { e.Handled=true; Dispatcher.BeginInvoke(new Action(OpenAiChat)); }
+            };
             _bubbleText.MouseLeftButtonUp += delegate
             {
                 if (_typer != null && _typer.IsEnabled) CompleteBubbleText();
@@ -2259,6 +2265,7 @@ namespace UkagakaBangumi
 
         void DismissBubble()
         {
+            bool clearAiText=_aiLine;
             if(_agentLineVisible)EndAgentLine();
             if(HasPlayer && _displayedRevision==_roleRevision && _displayedOwner==_who && (!_voiceOwnsTrack||_speechIsBubble)
                && _localIdx>=0 && Packs.Players[_localIdx].Owner.motions.resetParameters.Length>0)
@@ -2273,6 +2280,12 @@ namespace UkagakaBangumi
             StopTyping();
             HideChoices();
             HideBubble();
+            if(clearAiText)
+            {
+                _full="";_typed=0;_textElements=new int[0];
+                _bubbleText.Text=_bubbleMeasure.Text="";
+                _bubbleHeading.Text=SpeakerName;
+            }
             ResetPortraitMotion();
             Mouth(false);
             SetFace(_curFace);
@@ -2341,9 +2354,10 @@ namespace UkagakaBangumi
             }
             EndDrowsy();
             _dailyPrompt = DailyPrompt.None;
+            _aiLine=_showingAiLine;
             _bubbleIsChatter = _speakingChatter;
             _bubbleIsReminder = reminderHeading != null;
-            _bubbleHeading.Text = reminderHeading ?? SpeakerName;
+            _bubbleHeading.Text = reminderHeading ?? (_aiLine ? SpeakerName+(_localAiFallback?" · 本地":" · AI") : SpeakerName);
             // 这里故意不 Touch()：说话不再算「用户活动」，否则每隔 45-90 s 一句空闲台词
             // 会把 _lastTouch 一直刷新，5 分钟静置档/省电档永远进不去，idleLong 池也永远轮不到。
             if (userCall && !_bubbleIsReminder) _lastPortraitInput = DateTime.Now;
@@ -2360,7 +2374,7 @@ namespace UkagakaBangumi
             _displayedLine=l;
             _displayedOwner=_who;
             _displayedRevision=_roleRevision;
-            if(!fromBook && !_agentLineVisible)_lastSpoken=l.Text;
+            if(!fromBook && !_agentLineVisible && !_aiLine)_lastSpoken=l.Text;
             _full=l.Text;
             if(!_bubbleIsReminder && !fromBook && !l.Recorded)RememberLine(_full);
             _textElements = StringInfo.ParseCombiningCharacters(_full);
@@ -3569,7 +3583,9 @@ namespace UkagakaBangumi
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
-            if(_setupWriting){e.Cancel=true;return;}
+            if(_setupWriting || !CanCloseAiPersonas()){e.Cancel=true;return;}
+            EndAiChat();
+            if(_aiSetupWindow!=null)_aiSetupWindow.Close();
             bool saved = SaveState();
             if (!saved && HasPendingRecent) Log("state exit: pending recent lines could not be committed");
             CloseDeskMenu();
@@ -3588,6 +3604,7 @@ namespace UkagakaBangumi
                 if (_localSpeech != null) _localSpeech.Dispose();
                 IntPtr handle = new WindowInteropHelper(this).Handle;
                 if (_recallKeyRegistered && handle != IntPtr.Zero) UnregisterHotKey(handle, RecallHotkey);
+                if(_aiHotkey!="" && handle!=IntPtr.Zero)UnregisterHotKey(handle,AiHotkeyId);
                 if (_panelHost != null) _panelHost.Dispose();
             }
         }
@@ -5029,7 +5046,8 @@ namespace UkagakaBangumi
         /// <summary>说完再见再关：先念一句，3 秒后退出并记住位置</summary>
         void BeginQuit()
         {
-            if (_closing) return;
+            if (_closing || _setupWriting || !CanCloseAiPersonas()) return;
+            EndAiChat();
             _closing = true;
             CancelSequence();
             if (!IsVisible) { Close(); return; }

@@ -55,3 +55,7 @@ characters/tiara/*.bak
 data/desk-recovery/
 data/character-packs/
 data/companion-import.json
+# Personal AI cards and any local credentials
+/data/ai/
+/.env
+/.env.*

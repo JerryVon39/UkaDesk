@@ -53,6 +53,7 @@ namespace UkagakaBangumi
             // Windows system symbols, with an accessible name on the containing button.
             static readonly Dictionary<string,string> glyphs = new Dictionary<string,string> {
                 {"settings","\uE713"},{"back","\uE72B"},{"close","\uE711"},{"next","\uE76C"},
+                {"ai-chat","\uE8F2"},{"ai-personas","\uE77B"},{"ai-settings","\uE713"},
                 {"agents","\uE8BD"},{"chat","\uE8BD"},{"appearance","\uE790"},{"companion","\uE82D"},{"notes","\uE70B"},
                 {"web","\uE774"},{"focus","\uE916"},{"schedule","\uE787"},{"mark","\uE710"},
                 {"reminder-center","\uEA8F"},{"more","\uECA5"},{"hide","\uED1A"},{"show","\uE7B3"},
@@ -211,6 +212,7 @@ namespace UkagakaBangumi
                     primary.Children.Add(Tile("appearance","appearance",AppearanceMenuLabel,true));
                 }
                 body.Children.Add(primary);
+                Row("ai-chat","和她聊聊","AI 聊天",true).Height=34;
                 var shortcuts = new UniformGrid { Columns = 3, Margin = new Thickness(0,4,0,1) };
                 foreach (string k in Pins)
                 {
@@ -253,6 +255,10 @@ namespace UkagakaBangumi
                     item.Margin=new Thickness(2,1,2,1);
                     grid.Children.Add(item);
                 };
+                Note("AI 陪伴",true);
+                add("ai-personas","人格管理"); add("ai-settings","AI 设置");
+                body.Children.Add(grid);
+                grid = new UniformGrid { Columns=2 };
                 Note("互动与外观",true);
                 if (!tray)
                 {
@@ -276,6 +282,7 @@ namespace UkagakaBangumi
                 SubHeader("菜单与设置");
                 string selection = MenuThemeLabels[Array.IndexOf(MenuThemeIds,pet._menuTheme)];
                 Row("theme","菜单配色",selection,true,null,"appearance").Height=34;
+                Row("ai-settings","AI 设置","模型与用量",true).Height=33;
                 for(int i=0;i<Pins.Count;i++)
                 {
                     int index=i;

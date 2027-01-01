@@ -149,7 +149,7 @@ namespace UkagakaBangumi
         string _displayedOwner;
         bool SameReader {get{return _displayedRevision==_roleRevision && _displayedOwner==_who;}}
         bool IsHeld {get{return _bubblePinned && BubbleReading;}}
-        bool CanRepeatBubble {get{return BubbleReading && SameReader && !_bubbleIsReminder && !String.IsNullOrEmpty(_full);}}
+        bool CanRepeatBubble {get{return BubbleReading && SameReader && !_aiLine && !_bubbleIsReminder && !String.IsNullOrEmpty(_full);}}
         static void MoveTool(FrameworkElement el,DockPanel host,int index,Dock side)
         {
             DockPanel.SetDock(el,side);
@@ -193,7 +193,7 @@ namespace UkagakaBangumi
             if(_lineTools==null)return;
             bool saved=!_bubbleIsReminder && SameReader && !String.IsNullOrWhiteSpace(_full) &&
                        _favoriteLines.Contains(NotebookText(_full));
-            _lineTools.Style(ActiveBubbleTheme,CharacterColors,SpeakerStyle,InNight,_bubbleIsReminder,_bubblePinned,saved);
+            _lineTools.Style(ActiveBubbleTheme,CharacterColors,SpeakerStyle,InNight,_bubbleIsReminder || _aiLine,_bubblePinned,saved);
         }
         void LineNotice(string message){
             if(_bubbleNotice==null)return;
@@ -204,7 +204,7 @@ namespace UkagakaBangumi
         }
         void ResetLineTools(){
             _bubblePinned=false;_displayedRevision=-1;_displayedOwner=null;
-            _displayedLine=default(Line);
+            _displayedLine=default(Line);_aiLine=false;
             if(_bubbleNotice!=null){_bubbleNotice.Text="";_bubbleNotice.Visibility=Visibility.Collapsed;}
         }
         void ToggleBubblePin(){

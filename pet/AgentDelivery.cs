@@ -233,7 +233,7 @@ namespace UkagakaBangumi
                     else if(policy!=null)reason=policy;
                     else if(now<_agentNextBanner || now-_agentLastRegularNotice<12000)
                         reason="刚有其他提醒";
-                    else if(!AgentBubbleFree())reason="已有气泡或对话占用";
+                    else if(!AgentBubbleFree() && !(_aiLine && !IsHeld))reason="已有气泡或对话占用";
                     if(reason==null)available.Add(n);
                     else
                     {
@@ -242,6 +242,7 @@ namespace UkagakaBangumi
                     }
                 }
                 var batch=available.OrderByDescending(n=>RequiresHuman(n.State)).ThenByDescending(n=>n.At).ToArray();
+                if(batch.Length!=0 && _aiLine && !IsHeld)DismissBubble();
                 if(batch.Length!=0 && ShowAgentLine(batch))
                 {
                     _agentNextBanner=now+12000;

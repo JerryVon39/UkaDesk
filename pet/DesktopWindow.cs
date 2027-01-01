@@ -164,6 +164,11 @@ namespace UkagakaBangumi
 
         IntPtr DesktopWindowHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if(message==0x0312 && wParam.ToInt32()==AiHotkeyId && _aiHotkey!="")
+            {
+                handled=true;
+                Dispatcher.BeginInvoke(new Action(OpenAiChat));
+            }
             if (message == 0x0312 && wParam.ToInt32() == RecallHotkey)
             {
                 handled = true;

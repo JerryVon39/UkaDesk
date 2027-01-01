@@ -120,6 +120,7 @@ namespace UkagakaBangumi
         }
         void LeaveRole()
         {
+            EndAiChat();
             _roleRevision++;_memoryNotice="";
             EndLocalTrack();
             CancelSequence();_seq=null; CancelClick();
