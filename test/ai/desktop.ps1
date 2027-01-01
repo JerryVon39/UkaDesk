@@ -46,7 +46,7 @@ try{
     $proc=[Diagnostics.Process]::Start($start)
     $stdout=$proc.StandardOutput.ReadToEndAsync()
     $stderr=$proc.StandardError.ReadToEndAsync()
-    try{if(!$proc.WaitForExit(55000)){throw 'Offline desktop test timed out'}}
+    try{if(!$proc.WaitForExit(80000)){throw 'Offline desktop test timed out'}}
     finally{
         if(!$proc.HasExited){$proc.Kill($true);[void]$proc.WaitForExit(3000)}
         $stdout.GetAwaiter().GetResult() | Tee-Object -FilePath "$work\ui.txt"

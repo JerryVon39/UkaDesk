@@ -19,6 +19,7 @@ namespace UkagakaBangumi
         internal readonly byte[] Jpeg;
         internal readonly int Width,Height;
         readonly Target target;
+        readonly DeliveryGuard delivery;
         int disposed;
         static int busy;
         const int Limit=768,Deadline=2200;
@@ -51,12 +52,55 @@ namespace UkagakaBangumi
         AiWindowCapture(Target window,byte[] jpeg,int width,int height)
         {
             target=window;Jpeg=jpeg;Width=width;Height=height;
+            delivery=new DeliveryGuard(window.Exe,window.Pid);
         }
         public void Dispose()
         {
             if(Interlocked.Exchange(ref disposed,1)==0)Array.Clear(Jpeg,0,Jpeg.Length);
         }
         internal bool Current(){return Volatile.Read(ref disposed)==0 && target.Current();}
+        // After dispatch only. This gate cannot authorize capture or upload.
+        // It survives pixel disposal. New windows and resizes in the original
+        // process are allowed as long as the foreground window remains safe.
+        internal sealed class DeliveryGuard
+        {
+            readonly string name;
+            readonly uint owner;
+            internal string Reason {get;private set;}
+            internal DeliveryGuard(string exe,uint pid){name=exe;owner=pid;}
+            internal bool Check(string exe,uint pid,string reason,bool safe)
+            {
+                if(Reason!=null)return false;
+                Reason=AiActivity.IdentityBlock(name,owner,exe,pid,reason);
+                if(Reason==null && owner==0)Reason=AiActivity.Unavailable;
+                if(Reason==null && !safe)Reason="前台窗口受保护或处于对话框中";
+                return Reason==null;
+            }
+        }
+        internal bool DeliveryCurrent(out string reason)
+        {
+            reason=delivery.Reason;
+            if(reason!=null)return false;
+            uint pid=0;
+            string exe=null,block=AiActivity.Unavailable;
+            bool safe=false;
+            try{
+                IntPtr hwnd=GetForegroundWindow();
+                exe=AiActivity.Foreground(out pid,out block);
+                if(exe!=null && pid==target.Pid && exe==target.Exe){
+                    uint before,after;
+                    uint tid=GetWindowThreadProcessId(hwnd,out before);
+                    safe=tid!=0 && before==pid && SafeWindow(hwnd,tid,true);
+                    if(hwnd!=GetForegroundWindow() || GetWindowThreadProcessId(hwnd,out after)!=tid || after!=pid){
+                        exe=null;block=AiActivity.Moving;
+                    }
+                }
+            }catch{exe=null;block=AiActivity.Unavailable;}
+            bool ok=delivery.Check(exe,pid,block,safe);
+            reason=delivery.Reason;
+            return ok;
+        }
+
         internal IntPtr WindowHandle {get{return target.Handle;}}
         internal uint OwnerPid {get{return target.Pid;}}
         internal IntPtr DisplayHandle {get{return target.Monitor;}}
@@ -83,12 +127,18 @@ namespace UkagakaBangumi
 
         // Reject owned windows, dialogs and standard password edits. This cannot
         // determine what a browser tab or custom drawn input control contains.
-        static bool SafeWindow(IntPtr wnd,uint thread)
+        internal static bool SafeGuiMode(int flags,bool delivery)
+        {
+            // GUI_INMOVESIZE (0x02) is harmless only for displaying a line.
+            // Menu / popup / system menu states (0x1c) suspend both paths.
+            return (flags & (delivery?0x1c:0x1e))==0;
+        }
+        static bool SafeWindow(IntPtr wnd,uint thread,bool delivery=false)
         {
             uint affinity;
             if(GetWindow(wnd,4)!=IntPtr.Zero || !GetWindowDisplayAffinity(wnd,out affinity) || affinity!=0)return false;
             var info=new GuiInfo{Size=Marshal.SizeOf(typeof(GuiInfo))};
-            if(!GetGUIThreadInfo(thread,ref info) || info.Active!=wnd || (info.Flags&30)!=0)return false;
+            if(!GetGUIThreadInfo(thread,ref info) || info.Active!=wnd || !SafeGuiMode(info.Flags,delivery))return false;
             var kind=new StringBuilder(128);
             if(GetClassName(wnd,kind,kind.Capacity)==0 || kind.ToString()=="#32770")return false;
             if(info.Focus==IntPtr.Zero)return true;

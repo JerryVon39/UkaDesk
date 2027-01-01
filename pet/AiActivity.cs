@@ -78,21 +78,61 @@ namespace UkagakaBangumi
 
         // Do not query window text, process paths, tools in the background or
         // input contents. Fail closed on privilege or foreground transitions.
+        internal const string OwnForeground="桌宠在前台";
+        internal const string Idle="电脑空闲";
+        internal const string Locked="系统锁屏或登录中";
+        internal const string Protected="前台应用受保护";
+        internal const string Unavailable="前台窗口不可用";
+        internal const string Moving="前台窗口正在切换";
+
+        static string Blocked(string name)
+        {
+            if(name==null)return Unavailable;
+            if(name=="lockapp" || name=="logonui" || name=="winlogon")return Locked;
+            return Category(name)==null?Protected:null;
+        }
         internal static string Foreground()
         {
+            uint pid;
+            string reason;
+            return Foreground(out pid,out reason);
+        }
+        internal static string Foreground(out uint pid,out string reason)
+        {
+            pid=0;reason=Unavailable;
             try{
                 IntPtr hwnd=GetForegroundWindow();
                 if(hwnd==IntPtr.Zero || IsIconic(hwnd) || !IsWindowVisible(hwnd))return null;
                 var idle=new LastInput{Size=(uint)Marshal.SizeOf(typeof(LastInput))};
-                if(!GetLastInputInfo(ref idle) || unchecked((uint)Environment.TickCount-idle.Tick)>=IdleSeconds*1000)return null;
-                uint pid;
-                if(GetWindowThreadProcessId(hwnd,out pid)==0 || pid==0 || pid==GetCurrentProcessId())return null;
+                if(!GetLastInputInfo(ref idle))return null;
+                if(unchecked((uint)Environment.TickCount-idle.Tick)>=IdleSeconds*1000){reason=Idle;return null;}
+                uint id;
+                if(GetWindowThreadProcessId(hwnd,out id)==0 || id==0)return null;
+                if(id==GetCurrentProcessId()){reason=OwnForeground;return null;}
                 string name;
-                using(var process=Process.GetProcessById((int)pid))name=Normalize(process.ProcessName);
+                using(var process=Process.GetProcessById((int)id))name=Normalize(process.ProcessName);
                 uint check;
-                if(hwnd!=GetForegroundWindow() || GetWindowThreadProcessId(hwnd,out check)==0 || pid!=check)return null;
-                return Category(name)==null?null:name;
+                if(hwnd!=GetForegroundWindow() || GetWindowThreadProcessId(hwnd,out check)==0 || id!=check){
+                    reason=Moving;return null;
+                }
+                reason=Blocked(name);
+                if(reason!=null)return null;
+                pid=id;return name;
             }catch{return null;}
+        }
+
+        // Never include the application name, PID, HWND or exception text
+        // in the review list. Only fixed local reasons may reach it.
+        internal static string IdentityBlock(string expected,uint expectedPid,string name,uint pid,string reason)
+        {
+            if(name==null && (reason==OwnForeground || reason==Idle || reason==Locked || reason==Protected || reason==Moving))
+                return reason;
+            string block=Blocked(name);
+            if(block!=null)return block;
+            if(name!=expected)return "场景已变，切换到其他应用";
+            if(expectedPid!=pid)
+                return pid==0 || expectedPid==0?"前台进程身份无法核实":"场景已变，同名应用的进程已更换";
+            return null;
         }
 
         static Dictionary<string,int> Rules(string rules)
@@ -161,6 +201,7 @@ namespace UkagakaBangumi
         readonly Random random=new Random();
         readonly Dictionary<string,DateTime> recent=new Dictionary<string,DateTime>(StringComparer.Ordinal);
         string active,waiting,waitingKind;
+        uint activePid,waitingPid;
         DateTime observed,since,attempt,requested;
         bool probabilityMiss;
         internal string Status {get;private set;}
@@ -244,9 +285,9 @@ namespace UkagakaBangumi
         // Call about every three seconds while opted in, on the UI thread.
         // A preview also consumes an opportunity but never bypasses hard blocks.
         internal bool Tick(AiOptions options,string exe,DateTime now,bool eligible,bool preview,
-            out string category,out int seconds)
+            out string category,out int seconds,uint pid=0)
         {
-            category=null;seconds=0;waiting=waitingKind=null;
+            category=null;seconds=0;waiting=waitingKind=null;waitingPid=0;
             if(options==null || !options.QuipEnabled){
                 active=hint=null;observed=default(DateTime);recent.Clear();
                 Status="主动吐槽已关闭";return false;
@@ -263,14 +304,14 @@ namespace UkagakaBangumi
                 if(name!=null || Quiet(options.QuipQuiet,now))hint=null;
                 return false;
             }
-            if(active!=name){active=name;since=now;}
+            if(active!=name || activePid!=pid){active=name;activePid=pid;since=now;}
             if(!preview && !Due(options,name,now,interval,eligible)){Describe(name,kind,now);return false;}
             if(preview && !eligible){Status="当前不适合显示气泡，未请求";Describe(name,kind,now);return false;}
             var expired=new List<string>();
             foreach(var entry in recent)
                 if((now-entry.Value).TotalSeconds>=options.QuipCooldownSeconds)expired.Add(entry.Key);
             foreach(string key in expired)recent.Remove(key);
-            waiting=name;waitingKind=kind;requested=attempt=now;probabilityMiss=false;
+            waiting=name;waitingPid=pid;waitingKind=kind;requested=attempt=now;probabilityMiss=false;
             category=kind;seconds=(int)Math.Min(int.MaxValue,(now-since).TotalSeconds);
             Status="正在生成吐槽";Describe(name,kind,now);return true;
         }
@@ -283,20 +324,30 @@ namespace UkagakaBangumi
             if(shown)recent[waiting]=observed;
             Status=shown?"吐槽已显示":"本轮未显示，未计入应用冷却";
             Describe(waiting,waitingKind,observed);
-            waiting=waitingKind=null;
+            waiting=waitingKind=null;waitingPid=0;
         }
 
-        // A stale reply is permanently disqualified even if foreground returns
-        // to the same app later. Poll this in place of Tick while generating.
-        internal bool Current(AiOptions options,string exe,DateTime now)
+        bool Discard(string reason)
         {
-            string name=Normalize(exe),kind;
+            active=waiting=waitingKind=hint=null;activePid=waitingPid=0;
+            Status=reason;
+            return false;
+        }
+
+        // Once a sample rejects the application, later samples cannot revive
+        // this request. A pair of zero PIDs is reserved for offline fixtures.
+        internal bool Current(AiOptions options,string exe,DateTime now,uint pid=0,string reason=null)
+        {
             if(waiting==null)return false;
-            if(name!=waiting || Gap(now) || (now-requested).TotalSeconds>ExpirySeconds ||
-                Interval(options,name,now,out kind)==0 || kind!=waitingKind){
-                active=waiting=waitingKind=hint=null;
-                Status="前台变化或请求过期，本轮已跳过";return false;
-            }
+            if(options==null || !options.QuipEnabled)return Discard("主动吐槽已关闭");
+            if(now<observed)return Discard("系统时间变化，回复已过期");
+            if((now-requested).TotalSeconds>ExpirySeconds)return Discard("回复已过期");
+            if(Gap(now))return Discard("前台采样中断，回复已过期");
+            string name=Normalize(exe),kind;
+            var blocked=IdentityBlock(waiting,waitingPid,name,pid,reason);
+            if(blocked!=null)return Discard(blocked);
+            if(Interval(options,name,now,out kind)==0)return Discard(Status);
+            if(kind!=waitingKind)return Discard("前台应用的活动类别已变化");
             observed=now;
             return true;
         }

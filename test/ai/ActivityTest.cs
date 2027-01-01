@@ -115,6 +115,44 @@ static class ActivityTest
         for(int i=124;i<=211;i+=3)valid &= a.Current(o,"code",Start.AddSeconds(i));
         Check(valid && !a.Current(o,"code",Start.AddSeconds(212)),"absolute expiry despite regular observation");
     }
+    static void Delivery()
+    {
+        var a=new AiActivity();var o=Options();
+        Func<int,bool> begin=t=>a.Tick(o,"code",Start.AddSeconds(t),true,true,out category,out duration,101);
+        Check(begin(0) && a.Current(o,"Code.exe",Start.AddSeconds(3),101),"original process still in foreground");
+        Check(!a.Current(o,"Code.exe",Start.AddSeconds(4),202) && a.Status.Contains("同名") &&
+            !a.Status.Contains("101") && !a.Status.Contains("202"),"different PID of same app cannot receive old reply");
+        Check(!a.Current(o,"code",Start.AddSeconds(5),101) && a.Status.Contains("同名"),"old process cannot revive stale reply");
+        Check(begin(6) && !a.Current(o,"notepad",Start.AddSeconds(7),101) && a.Status.Contains("其他应用") &&
+            !a.Status.Contains("notepad"),"different app even if owner number is reused");
+        Check(begin(8) && !a.Current(o,"code",Start.AddSeconds(9)) && a.Status.Contains("身份"),"missing PID cannot weaken real process match");
+        Check(begin(10) && !a.Current(o,"1Password",Start.AddSeconds(11),45) && a.Status.Contains("受保护"),"protected foreground reason");
+        Check(begin(12) && !a.Current(o,"LockApp",Start.AddSeconds(13),46) && a.Status.Contains("锁屏"),"locked desktop reason");
+        foreach(string reason in new[]{AiActivity.Idle,AiActivity.Locked,AiActivity.Protected,AiActivity.Moving,AiActivity.Unavailable,AiActivity.OwnForeground}){
+            Check(begin(14) && !a.Current(o,null,Start.AddSeconds(15),0,reason) && a.Status==reason && a.LocalHint=="",
+                "recognized status gives a private explanation: "+reason);
+        }
+        Check(begin(16) && !a.Current(o,null,Start.AddSeconds(17),0,"my secret document") && !a.Status.Contains("secret"),
+            "reject unrecognized reason text");
+        Check(begin(18) && !a.Current(o,"code",Start.AddSeconds(40),101) && a.Status.Contains("中断"),"resumed after a long sampling gap");
+        Check(begin(41) && !a.Current(o,"code",Start.AddSeconds(132),101) && a.Status=="回复已过期","absolute expiry reason");
+        Check(begin(133) && !a.Current(o,"code",Start.AddSeconds(132),101) && a.Status.Contains("时间变化"),"clock rewind reason");
+        Check(begin(134),"start before quiet");o.QuipQuiet="11:02-11:03";
+        Check(!a.Current(o,"code",Start.AddSeconds(135),101) && a.Status.Contains("安静时段"),"quiet period reason");
+        o.QuipQuiet="";begin(136);o.QuipRules="code=0";
+        Check(!a.Current(o,"code",Start.AddSeconds(137),101) && a.Status.Contains("停用"),"new local block reason");
+        o.QuipRules="";begin(138);o.QuipCategories="code=文字编辑";
+        Check(!a.Current(o,"code",Start.AddSeconds(139),101) && a.Status.Contains("类别"),"changed classification reason");
+        o.QuipCategories="";begin(140);o.QuipEnabled=false;
+        Check(!a.Current(o,"code",Start.AddSeconds(141),101) && a.Status.Contains("关闭"),"disable reason");
+        o.QuipEnabled=true;
+        var stable=new AiActivity();
+        bool early=false;
+        for(int sec=0;sec<=30;sec+=3)
+            early|=stable.Tick(o,"code",Start.AddSeconds(sec),true,false,out category,out duration,sec<30?101u:202u);
+        Check(!early && stable.Tick(o,"code",Start.AddSeconds(36),true,false,out category,out duration,202) && duration==6,
+            "a new PID restarts continuous foreground duration");
+    }
     static void Mapping()
     {
         Check(AiActivity.ValidCategories(null) && AiActivity.ValidCategories("  \r\n"),"blank category rules");
@@ -173,7 +211,7 @@ static class ActivityTest
     static int Main()
     {
         try{
-            Rules();Privacy();Schedule();Freshness();Mapping();Frequency();
+            Rules();Privacy();Schedule();Freshness();Mapping();Frequency();Delivery();
             Console.WriteLine("PASS "+count+" activity checks");return 0;
         }catch(Exception e){Console.Error.WriteLine("FAIL "+e.Message);return 1;}
     }

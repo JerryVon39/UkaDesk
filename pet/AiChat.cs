@@ -33,13 +33,13 @@ namespace UkagakaBangumi
         void RefreshAiChat(){if(_aiChat!=null)_aiChat.Refresh();}
         void AiPersonaChanged()
         {
-            InvalidateQuip();
+            ResetQuipTopic("已切换人格");
             if(_aiLine)DismissBubble();
             if(_aiChat!=null)_aiChat.Clear();
         }
         void EndAiChat()
         {
-            InvalidateQuip();
+            ResetQuipTopic("已切换角色或关闭桌宠");
             if(_aiChat!=null)_aiChat.Window.Close();
             if(_aiLine)DismissBubble();
         }

@@ -15,7 +15,7 @@ namespace UkagakaBangumi
         bool _localVisionBusy;
         sealed partial class AiSettingsView
         {
-            CheckBox strict, muteLocal, allowUpload, allApps;
+            CheckBox strict, muteLocal, continuity, allowUpload, allApps;
             TextBlock recentInfo,planInfo,visionInfo;
             StackPanel vision;
             ComboBox visionMode, surface;
@@ -30,6 +30,8 @@ namespace UkagakaBangumi
                 recentInfo=AiText(quips,"","last-activity",12);
                 strict=pet.CompanionOption(quips,"按固定间隔尝试，忽略概率和同应用冷却","ai-quip-strict",options.QuipStrict,delegate{DescribePlan();});
                 planInfo=AiText(quips,"","quip-plan",12);
+                continuity=pet.CompanionOption(quips,"延续近期话题（仅看图吐槽）","ai-quip-continuity",options.QuipContinuity,delegate{UpdatePreview();});
+                AiText(quips,"同一应用下最多参考近 20 分钟的任务阶段与笑点类型。只发送固定类别提示，不附上次的截图或原话。切换角色、关闭或退出后清空。",null,12);
                 muteLocal=pet.CompanionOption(quips,"启用吐槽时暂停随机本地闲聊（保留报时和提醒）","ai-mute-idle",options.MuteLocalIdle,delegate{});
             }
             TextBox Lines(Panel parent,string id,string title)
@@ -127,7 +129,7 @@ namespace UkagakaBangumi
             }
             void FinishVisionSettings()
             {
-                foreach(var box in new[]{strict,muteLocal,allowUpload,allApps})box.SetResourceReference(Control.ForegroundProperty,"UkaText");
+                foreach(var box in new[]{strict,muteLocal,continuity,allowUpload,allApps})box.SetResourceReference(Control.ForegroundProperty,"UkaText");
                 foreach(var b in new[]{interval,chance,stable,cooldown})b.TextChanged+=delegate{DescribePlan();};
                 foreach(var b in new[]{top,bottom,left,right,allowed})b.TextChanged+=delegate{VisionChange(true);};
                 categories.TextChanged+=delegate{UpdatePreview();};

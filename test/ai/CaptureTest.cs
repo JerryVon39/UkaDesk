@@ -51,9 +51,35 @@ static class CaptureTest
         return false;
     }
 
+    static void Delivery()
+    {
+        var g=new AiWindowCapture.DeliveryGuard("code",43);
+        Check(g.Check("code",43,null,true) && g.Reason==null,"delivered activity belongs to a safe process");
+        Check(g.Check("code",43,null,true),"same PID can use a new ordinary window with unrelated geometry");
+        Check(!g.Check("code",46,null,true) && g.Reason.Contains("同名"),"same name cannot impersonate captured process");
+        Check(!g.Check("code",43,null,true) && g.Reason.Contains("同名"),"returning to original window does not revive stale delivery");
+        g=new AiWindowCapture.DeliveryGuard("code",43);
+        Check(!g.Check("chrome",50,null,true) && g.Reason.Contains("其他应用"),"foreground moved to a different program");
+        g=new AiWindowCapture.DeliveryGuard("code",43);
+        Check(!g.Check("code",43,null,false) && g.Reason.Contains("受保护"),"same process in a sensitive dialog blocks display");
+        Check(!g.Check("code",43,null,true),"secure interruption invalidates the reply permanently");
+        g=new AiWindowCapture.DeliveryGuard("code",43);
+        Check(!g.Check(null,0,AiActivity.Idle,false) && g.Reason==AiActivity.Idle,"idle shares no process details");
+        g=new AiWindowCapture.DeliveryGuard("code",43);
+        Check(!g.Check(null,0,"private info",false) && g.Reason==AiActivity.Unavailable,"untrusted diagnostic text is never forwarded");
+        g=new AiWindowCapture.DeliveryGuard("code",0);
+        Check(!g.Check("code",0,null,true),"delivery must have an actual process id");
+        Check(AiWindowCapture.SafeGuiMode(0,false) && AiWindowCapture.SafeGuiMode(1,true),"normal and caret-only states");
+        Check(!AiWindowCapture.SafeGuiMode(2,false) && AiWindowCapture.SafeGuiMode(2,true),"moving and resizing relaxed only after dispatch");
+        foreach(int flags in new[]{4,8,16,6,10,18}){
+            Check(!AiWindowCapture.SafeGuiMode(flags,false) && !AiWindowCapture.SafeGuiMode(flags,true),"modal or popup state remains unsafe "+flags);
+        }
+    }
+
     static int Main()
     {
         try{
+            Delivery();
             Check(AiWindowCapture.ValidList("") && !AiWindowCapture.Allowed("code",""),"empty list grants no access");
             Check(!AiWindowCapture.ValidList(null) && !AiWindowCapture.Allowed(null,"code"),"missing consent");
             string normal="Code.EXE\r\n  notepad  \n\ncustom application";
