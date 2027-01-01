@@ -28,6 +28,16 @@ static class QuipTextTest
         string text,mood;
         return AiQuipText.Accept(raw,"编程开发",180,4,120,null,out text,out mood,true);
     }
+    static void PreferActor(string category,string commentary,string personal,string name)
+    {
+        string text,mood,reason;
+        Check(Seen(commentary) && Seen(personal),"both alternatives safe for "+name);
+        foreach(bool reverse in new[]{false,true}){
+            string input=reverse?personal+"\n"+commentary:commentary+"\n"+personal;
+            Check(AiQuipText.Select(input,category,180,8,55,null,out text,out mood,out reason,true,true)
+                && text==personal,"prefer user's role in "+name+(reverse?" reversed":""));
+        }
+    }
     static int Main()
     {
         try{
@@ -194,6 +204,22 @@ static class QuipTextTest
             Check(!Seen("[tease]排期从不延期，延期的部分改名叫下个版本！"),"no verbatim example reuse");
             Check(AiQuipText.Select("排期从不延期，延期的部分改名叫下个版本。\n"+diagnosis,"编程开发",30,10,50,null,out text,out mood,out rejected,true)
                 && text==diagnosis,"fallback after a copied example");
+            Check(sharp.Contains("取舍") && sharp.Contains("落在正在用电脑的这个人身上") && sharp.Contains("主播"),"person first, viewer is not performer");
+            Check(!AiQuipText.Prompt(sharpCard.Prompt(),15,45,true,null,false).Contains("桌前的人"),"topic first mode available");
+            Check(calm.Contains("友善") && !calm.Contains("双标"),"focus does not override no-teasing requests");
+            Check(!Seen("你给主角做心理分析这么细，轮到自己选片，怎么只会看评分？"),"personal example stays out of answers");
+            PreferActor("网页浏览","你说，楼主纠结拼写的争论到底有什么意义？","班友，你给这场拼写官司当陪审员，按字母领工钱吗？","reading a post");
+            PreferActor("视频播放","你的主播选牌倒比通关还费脑筋。","换你来选牌，还敢把直播的暂停键算进实力吗？","spectator perspective");
+            PreferActor("编程开发","给你写代码的助手倒是很懂得节省工时。","你把敲代码外包给助手，给它写需求算哪门子下班？","delegating work");
+            PreferActor("视频播放","你觉得这份片单比正片还精彩吗？","班友，选片这部连续剧，打算追到什么时候？","implied decision");
+            PreferActor("其他应用","理论是懂了，答案却还在休假。","你给概念找了个例子，合上资料还敢和它单独相处吗？","studying");
+            Check(AiQuipText.Select(diagnosis+"\n换你来挑，敢把这个当成标准答案吗？","编程开发",180,8,55,null,out text,out mood,out rejected,true,false) &&
+                text==diagnosis,"turning off focus restores topic ranking");
+            Check(AiQuipText.Select(diagnosis,"编程开发",180,8,55,null,out text,out mood,out rejected,true,true)
+                && text==diagnosis,"safe commentary survives without personal alternative");
+            Check(Seen("换你写结局，舍得给配角发盒饭吗？") && !Seen("你写的帖子就是强词夺理。"),"audience hypothetical versus false authorship");
+            Check(!Seen("你肯定没听懂课。") && !Seen("你根本不想学。") && !Seen("你又在偷懒了。"),"no mind-reading or fabricated habits");
+            Check(!Seen("换你玩也输了三次。") && !Seen("你刚在游戏里输了。"),"hypotheticals cannot launder false history");
             Console.WriteLine("PASS "+checks+" quip text checks");return 0;
         }catch(Exception ex){Console.WriteLine("FAIL "+ex.Message);return 1;}
     }

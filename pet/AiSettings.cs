@@ -347,7 +347,7 @@ namespace UkagakaBangumi
             void UpdatePreview()
             {
                 if(preview==null)return;
-                bool ready=VisionUnchanged() && continuity!=null && (continuity.IsChecked==true)==options.QuipContinuity && options.QuipEnabled && quipEnabled.IsChecked==true && saved[quipSelection] &&
+                bool ready=VisionUnchanged() && userFocus!=null && (userFocus.IsChecked==true)==options.QuipUserFocus && continuity!=null && (continuity.IsChecked==true)==options.QuipContinuity && options.QuipEnabled && quipEnabled.IsChecked==true && saved[quipSelection] &&
                     providers[quipSelection]==options.QuipProvider && !HasDraft(quipSelection) &&
                     quipEffort[quipSelection]==(quipSelection==0?options.QuipDeepSeekEffort:options.QuipOpenAiEffort) &&
                     interval.Text==options.QuipIntervalSeconds.ToString() && chance.Text==options.QuipChance.ToString() &&
@@ -518,7 +518,7 @@ namespace UkagakaBangumi
                 {status.Text="请检查额度。次数和美元预算为 0～10000，输出上限为 256～8192。";count.BringIntoView();return;}
                 string id=providers[selection],next=letters[Math.Max(0,shortcut.SelectedIndex)];
                 var nextOptions=new AiOptions{Enabled=enabled.IsChecked==true,Provider=id,DeepSeekEffort=effort[0],OpenAiEffort=effort[1],
-                    QuipContinuity=continuity.IsChecked==true,QuipEnabled=quipEnabled.IsChecked==true,QuipProvider=providers[quipSelection],
+                    QuipUserFocus=userFocus.IsChecked==true,QuipContinuity=continuity.IsChecked==true,QuipEnabled=quipEnabled.IsChecked==true,QuipProvider=providers[quipSelection],
                     QuipDeepSeekEffort=quipEffort[0],QuipOpenAiEffort=quipEffort[1],
                     QuipIntervalSeconds=Number(interval),QuipChance=Number(chance),QuipDailyLimit=Number(daily),
                     QuipStableSeconds=Number(stable),QuipCooldownSeconds=Number(cooldown),

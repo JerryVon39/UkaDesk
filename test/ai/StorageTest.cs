@@ -46,6 +46,7 @@ static class StorageTest
         Fixture(dir,"options",new { Enabled=true,Provider="openai",DeepSeekEffort="high",OpenAiEffort="xhigh",
             ChatHotkey="B",MaxOutputTokens=512,DailyRequests=5,DailyUsd=0.50m });
         var opt=a.Load();
+        Check(opt.QuipUserFocus,"existing profiles pick up user focus");
         Check(opt.Enabled && opt.Provider=="openai" && opt.DeepSeekEffort=="high" && opt.OpenAiEffort=="xhigh" &&
             opt.ChatHotkey=="B" && opt.MaxOutputTokens==512 && opt.DailyRequests==5 && opt.DailyUsd==0.50m &&
             opt.QuipProvider=="openai" && !opt.QuipEnabled && opt.QuipDeepSeekEffort=="none" && opt.QuipOpenAiEffort=="medium",
@@ -196,6 +197,7 @@ static class StorageTest
         Check(a.Today().Requests==0 && !Directory.Exists(Path.Combine(scratch,"isolated-ai")),"read-only first boot leaves the vault absent");
         Check(!options.QuipStrict && options.VisionMode==0 && !options.VisionAnyApp && !options.VisionDisplay &&
             options.CropTop==15 && options.QuipCategories=="","new and prior settings never opt into images");
+        Check(options.QuipUserFocus,"new profiles default to reader-oriented remarks");
         Check(options.QuipContinuity,"default short task hints only affect enabled vision quips");
         Check(options.QuipReadSeconds==18,"extended reading time by default");
         Reject(()=>AiStorage.ValidateQuip(new AiOptions{QuipReadSeconds=4}),"reject too short reading time");

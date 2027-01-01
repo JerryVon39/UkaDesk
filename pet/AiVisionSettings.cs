@@ -15,7 +15,7 @@ namespace UkagakaBangumi
         bool _localVisionBusy;
         sealed partial class AiSettingsView
         {
-            CheckBox strict, muteLocal, continuity, allowUpload, allApps;
+            CheckBox strict, muteLocal, continuity, userFocus, allowUpload, allApps;
             TextBlock recentInfo,planInfo,visionInfo;
             StackPanel vision;
             ComboBox visionMode, surface;
@@ -30,6 +30,8 @@ namespace UkagakaBangumi
                 recentInfo=AiText(quips,"","last-activity",12);
                 strict=pet.CompanionOption(quips,"按固定间隔尝试，忽略概率和同应用冷却","ai-quip-strict",options.QuipStrict,delegate{DescribePlan();});
                 planInfo=AiText(quips,"","quip-plan",12);
+                userFocus=pet.CompanionOption(quips,"优先吐槽我的选择和做法","ai-quip-user-focus",options.QuipUserFocus,delegate{UpdatePreview();});
+                AiText(quips,"从当前活动找笑点，调侃你的选择、投入或取舍。取消后可更多地点评画面里的内容。","quip-focus-hint",12);
                 continuity=pet.CompanionOption(quips,"延续近期话题（仅看图吐槽）","ai-quip-continuity",options.QuipContinuity,delegate{UpdatePreview();});
                 AiText(quips,"同一应用下最多参考近 20 分钟的任务阶段与笑点类型。只发送固定类别提示，不附上次的截图或原话。切换角色、关闭或退出后清空。",null,12);
                 muteLocal=pet.CompanionOption(quips,"启用吐槽时暂停随机本地闲聊（保留报时和提醒）","ai-mute-idle",options.MuteLocalIdle,delegate{});
@@ -129,7 +131,7 @@ namespace UkagakaBangumi
             }
             void FinishVisionSettings()
             {
-                foreach(var box in new[]{strict,muteLocal,continuity,allowUpload,allApps})box.SetResourceReference(Control.ForegroundProperty,"UkaText");
+                foreach(var box in new[]{strict,muteLocal,continuity,userFocus,allowUpload,allApps})box.SetResourceReference(Control.ForegroundProperty,"UkaText");
                 foreach(var b in new[]{interval,chance,stable,cooldown})b.TextChanged+=delegate{DescribePlan();};
                 foreach(var b in new[]{top,bottom,left,right,allowed})b.TextChanged+=delegate{VisionChange(true);};
                 categories.TextChanged+=delegate{UpdatePreview();};

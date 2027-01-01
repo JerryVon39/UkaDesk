@@ -286,7 +286,7 @@ namespace UkagakaBangumi
             var clock=Stopwatch.StartNew();
             try{
                 f.Persona=AiPersonaKey();
-                string prompt=AiQuipText.Prompt(AiPersonaPrompt(),o.QuipMinChars,o.QuipMaxChars,visual,_recentQuips);
+                string prompt=AiQuipText.Prompt(AiPersonaPrompt(),o.QuipMinChars,o.QuipMaxChars,visual,_recentQuips,o.QuipUserFocus);
                 if(continuity)prompt+="\n"+AiQuipMemory.Instructions;
                 var messages=new List<AiMessage>{new AiMessage("user",AiQuipText.Facts(category,seconds))};
                 string key=AiVault.GetKey(provider);
@@ -331,7 +331,7 @@ namespace UkagakaBangumi
                 string raw=continuity?AiQuipMemory.Extract(reply.Text,out tag):reply.Text;
                 if(raw.Trim()=="[SKIP]"){outcome="角色选择安静";return;}
                 string text,mood,reason;
-                if(!AiQuipText.Select(raw,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood,out reason,visual)){
+                if(!AiQuipText.Select(raw,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood,out reason,visual,o.QuipUserFocus)){
                     outcome=reason=="角色选择安静"?reason:reason+"，已过滤";return;
                 }
                 var blocked=await DeliverQuip(f,text,mood,visual,cts.Token);

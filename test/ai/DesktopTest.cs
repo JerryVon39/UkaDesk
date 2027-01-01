@@ -140,13 +140,20 @@ class DesktopTest
         Get<TextBox>(Options,"ai-quip-chance").Text="100";
         Get<TextBox>(Options,"ai-quip-rules").Text="chrome=0";
         Get<TextBox>(Options,"ai-quip-daily").Text="7";
+        Check(Get<CheckBox>(Options,"ai-quip-user-focus").IsChecked==true,"personal quips selected initially");
         Check(Get<CheckBox>(Options,"ai-quip-continuity").IsChecked==true,"continuity is independently controllable");
+        Get<CheckBox>(Options,"ai-quip-user-focus").IsChecked=false;
+        Tap(Options,"ai-save");
+        Tap(Chat,"ai-settings-open");Tap(Options,"ai-go-quip");await Task.Delay(120);
+        Check(Get<CheckBox>(Options,"ai-quip-user-focus").IsChecked==false && Get<CheckBox>(Options,"ai-quip-continuity").IsChecked==true,"target switch independent and persistent");
+        Get<CheckBox>(Options,"ai-quip-user-focus").IsChecked=true;
         Get<CheckBox>(Options,"ai-quip-continuity").IsChecked=false;
         Get<ComboBox>(Options,"ai-quip-effort").SelectedIndex=1;
         Tap(Options,"ai-save");
         Check(Options==null && P("_activity")!=null && calls==prior,"saving enabled starts schedule without request");
         Tap(Chat,"ai-settings-open");Tap(Options,"ai-go-quip");await Task.Delay(120);
         Check(Get<TextBox>(Options,"ai-quip-reading").Text=="22","reading preference survives restart of settings");
+        Check(Get<CheckBox>(Options,"ai-quip-user-focus").IsChecked==true,"personal quips re-enabled");
         Check(Get<CheckBox>(Options,"ai-quip-continuity").IsChecked==false,"continuity opt out persisted");
         Shot(Options,"quips");
         Check(Get<Button>(Options,"ai-quip-preview").IsEnabled,"test button only ready for saved preferences");
@@ -158,12 +165,12 @@ class DesktopTest
         activeApp="code";Set("_userHidden",true);Due();Check(calls==prior && !Quipping,"hidden portrait prevents requests");
         Set("_userHidden",false);Set("_quietUntil",(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds+90);
         Due();Check(calls==prior && !Quipping,"temporary quiet suppresses IO");Set("_quietUntil",0L);
-        quipReply="搭个伴吧，坐一会儿，随手喝点水。\\n[smile]趁编译器还在排队，我替你把晚风留在窗边。";
+        quipReply="编译器倒是准时下班，测试只好值夜班。\\n[tease]你把写代码的活交给了助手，写需求倒成了全职。";
         Due();Check(Quipping,"schedule reached provider: "+Call("QuipStatus"));
         Call("TickQuips");
         await Wait(()=>!Quipping,"quip settles");
         Check(calls==prior+1 && body.Contains("编程开发") && body.Contains("medium") && !body.Contains("再见。") && !body.Contains("放映结束") && !body.Contains(Fake),"only safe facts and voice, one request at a time");
-        Check((bool)P("_aiLine") && (bool)P("_bubbleIsChatter") && HasStar && (bool)P("_quipReading") && ((string)P("_full")).Contains("晚风"),"one request selected task-related line with a star");
+        Check((bool)P("_aiLine") && (bool)P("_bubbleIsChatter") && HasStar && (bool)P("_quipReading") && body.Contains("桌前的人") && ((string)P("_full")).Contains("你把写代码"),"one request selected task-related line with a star");
         await Wait(()=>P("_typer")==null || !((DispatcherTimer)P("_typer")).IsEnabled,"quip completes in balloon");
         Check(((TextBlock)P("_bubbleHeading")).Text.IndexOf("AI",StringComparison.Ordinal)<0,"role name only");
         var hide=(DispatcherTimer)P("_hideTimer");
@@ -177,6 +184,7 @@ class DesktopTest
         Set("_showingVisualQuip",false);Set("_showingQuip",false);Set("_aiLine",false);Call("SetLineSource",false);
         Check(!HasStar && !(bool)P("_quipReading"),"local output has no source badge");
         Shot(pet,"local-bubble");Call("DismissBubble");
+        quipReply="[tease]你把写代码的活交给了助手，写需求倒成了全职。";
         Due();await Wait(()=>!Quipping,"same reply settles");
         Check(calls==prior+2 && !(bool)P("_aiLine") && ((string)Call("QuipStatus")).Contains("过滤"),"repeated line suppressed");
         quipReply="[SKIP]";Due();await Wait(()=>!Quipping,"silent response settles");
@@ -214,7 +222,7 @@ class DesktopTest
         var summary=Get<TextBlock>(review,"ai-quip-totals").Text;
         Check(summary.Contains("已显示 2") && summary.Contains("补发 1") && summary.Contains("已过滤 1") && summary.Contains("主动沉默 1") && summary.Contains("其他未显示 3"),"session disposition counts");
         Shot(review,"review");review.Close();
-        Check(((IList)P("_quipReviews")).Count==7 && !((IEnumerable)P("_recentLines")).Cast<string>().Any(v=>v.Contains("晚风留在窗边")),"in-memory results only");
+        Check(((IList)P("_quipReviews")).Count==7 && !((IEnumerable)P("_recentLines")).Cast<string>().Any(v=>v.Contains("写需求倒成了全职")),"in-memory results only");
         Tap(Options,"ai-quip-defaults");
         Check(Get<TextBox>(Options,"ai-quip-interval").Text=="600" && Get<TextBox>(Options,"ai-quip-stable").Text=="90" &&
               Get<TextBox>(Options,"ai-quip-daily").Text=="20" && Get<TextBox>(Options,"ai-quip-chance").Text=="70" &&

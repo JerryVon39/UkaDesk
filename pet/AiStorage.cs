@@ -39,6 +39,7 @@ namespace UkagakaBangumi
         public int QuipMaxTokens { get; set; }
         public int QuipReadSeconds { get; set; }
         public bool QuipContinuity { get; set; }
+        public bool QuipUserFocus { get; set; }
         public string QuipQuiet { get; set; }
         public string QuipRules { get; set; }
         public string QuipProvider { get; set; }
@@ -63,7 +64,7 @@ namespace UkagakaBangumi
             QuipMinChars=15;
             QuipMaxChars=45;
             QuipMaxTokens=512;
-            QuipReadSeconds=18;QuipContinuity=true;
+            QuipReadSeconds=18;QuipContinuity=true;QuipUserFocus=true;
             QuipQuiet="";
             QuipRules="";
             QuipCategories=""; VisionApps=""; VisionRecipient=""; CropTop=15;
