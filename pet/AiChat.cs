@@ -71,7 +71,7 @@ namespace UkagakaBangumi
             readonly Button send,stop,again,clear;
             CancellationTokenSource active;
             int revision;
-            string currentKey, lastUsage;
+            string currentKey, lastUsage, pendingQuestion;
             bool closed;
             internal bool Occupied {get{return Window.IsActive || active!=null || input.Text.Length!=0;}}
 
@@ -147,8 +147,8 @@ namespace UkagakaBangumi
             {
                 send.Visibility=active==null?Visibility.Visible:Visibility.Collapsed;
                 stop.Visibility=active==null?Visibility.Collapsed:Visibility.Visible;
-                send.IsEnabled=active==null && !String.IsNullOrWhiteSpace(input.Text);
-                again.IsEnabled=active==null && session.Last!=null && String.IsNullOrWhiteSpace(input.Text);
+                send.IsEnabled=!pet.AiPaused && active==null && !String.IsNullOrWhiteSpace(input.Text);
+                again.IsEnabled=!pet.AiPaused && active==null && session.Last!=null && String.IsNullOrWhiteSpace(input.Text);
                 clear.IsEnabled=active!=null || session.Last!=null || input.Text.Length>0;
             }
             string Identity(AiOptions options){return pet.AiPersonaKey()+"|"+options.Provider;}
@@ -169,7 +169,7 @@ namespace UkagakaBangumi
                     model.Text=AiTitle(o.Provider)+"   /   "+AiEffortName(AiEffort(o))+(o.Enabled?"":"   ·   未启用");
                     if(active==null){
                         Render();
-                        info.Text=!o.Enabled?"打开「设置」启用 AI。仍可用右键菜单的「说句话」。":
+                        info.Text=(pet.AiPaused || o.AiPaused)?"AI 已暂停。右键立绘或托盘可恢复。":!o.Enabled?"打开「设置」启用 AI。仍可用右键菜单的「说句话」。":
                             !pet.AiVault.HasKey(o.Provider)?"请先在设置中填写所选服务的密钥。":lastUsage??"Enter 发送   ·   Shift + Enter 换行   ·   关闭即清空";
                     }
                 }catch{info.Text="本机 AI 配置不可用。请核对设置。";}
@@ -181,9 +181,15 @@ namespace UkagakaBangumi
                 if(pet._aiLine)pet.DismissBubble();
                 Refresh();Focus();
             }
+            internal void Pause()
+            {
+                if(closed)return;
+                if(active!=null && input.Text.Length==0 && pendingQuestion!=null)input.Text=pendingQuestion;
+                Interrupt();UpdateActions();
+            }
             void Interrupt()
             {
-                revision++;
+                revision++;pendingQuestion=null;
                 var c=active;active=null;
                 if(c!=null)c.Cancel();
             }
@@ -225,13 +231,14 @@ namespace UkagakaBangumi
 
             async void Submit(bool retry)
             {
-                if(closed || pet._closing || active!=null)return;
+                if(closed || pet._closing || pet.AiPaused || active!=null)return;
                 string question=retry?session.Last:input.Text.Trim();
                 if(String.IsNullOrWhiteSpace(question))return;
                 if(AiConversation.ContainsSecret(question)){info.Text="内容可能含密钥，请移除后再发送。";return;}
                 AiOptions o;string prompt,key;List<AiMessage> messages;AiReservation ticket;
                 try{
                     o=pet.AiVault.Load();
+                    if(o.AiPaused){info.Text="AI 已暂停。";return;}
                     if(!o.Enabled){info.Text="尚未开启 AI，请在「设置」中启用。";return;}
                     if(Identity(o)!=currentKey){Clear();info.Text="人格或模型已变更，请重新输入。";return;}
                     key=pet.AiVault.GetKey(o.Provider);
@@ -245,6 +252,7 @@ namespace UkagakaBangumi
                 catch{info.Text="无法读取设置、人格卡或用量。未发送。";return;}
 
                 pet.PauseForChat();lastUsage=null;
+                pendingQuestion=retry?null:question;
                 var cts=active=new CancellationTokenSource();
                 int operation=++revision,role=pet._roleRevision;
                 string owner=currentKey;
@@ -253,7 +261,7 @@ namespace UkagakaBangumi
                 var buffer=new StringBuilder();
                 var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
                 Action<string> delta=piece=>{if(!cts.IsCancellationRequested)lock(buffer)buffer.Append(piece);};
-                Func<bool> valid=()=>!closed && !pet._closing && role==pet._roleRevision && revision==operation &&
+                Func<bool> valid=()=>!closed && !pet.AiPaused && !pet._closing && role==pet._roleRevision && revision==operation &&
                     currentKey==owner && pet._aiChat==this;
                 try{
                     Render(retry);
@@ -306,7 +314,7 @@ namespace UkagakaBangumi
                         else if(reply!=null && reply.HasUsage)pet.AiVault.Finish(ticket,reply.InputTokens,reply.OutputTokens,reply.CachedTokens);
                         else pet.AiVault.Finish(ticket,-1,-1,0);
                     }catch{if(valid())info.Text=lastUsage="用量核对失败，保留预估额度。";}
-                    if(!closed && revision==operation){active=null;UpdateActions();if(Window.IsActive)Focus();}
+                    if(!closed && revision==operation){active=null;pendingQuestion=null;UpdateActions();if(Window.IsActive)Focus();}
                     cts.Dispose();
                     if(pet._refreshAiUsage!=null)pet._refreshAiUsage();
                 }

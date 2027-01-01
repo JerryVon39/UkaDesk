@@ -19,6 +19,16 @@ namespace UkagakaBangumi
         [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
         [StructLayout(LayoutKind.Sequential)] struct LastInput {internal uint Size,Tick;}
 
+        readonly bool manualOnly;
+        internal AiActivity(){}
+        AiActivity(bool manual){manualOnly=manual;}
+        internal static AiActivity ForManualSnapshot(){return new AiActivity(true);}
+        bool MayRun(AiOptions o)
+        {
+            return o!=null && !o.AiPaused && (manualOnly?
+                o.VisionMode==2 && o.VisionRecipient==o.QuipProvider:o.QuipEnabled);
+        }
+
         const int IdleSeconds=300, SampleGapSeconds=12, ExpirySeconds=90;
         static readonly Regex BaseName=new Regex(@"\A[\p{L}\p{N}_.+()（） -]{1,128}\z",RegexOptions.CultureInvariant);
         static readonly Regex Hours=new Regex(@"\A([01][0-9]|2[0-3]):([0-5][0-9])[ \t]*-[ \t]*([01][0-9]|2[0-3]):([0-5][0-9])\z",RegexOptions.CultureInvariant);
@@ -224,7 +234,7 @@ namespace UkagakaBangumi
         int Interval(AiOptions o,string name,DateTime now,out string kind)
         {
             kind=null;
-            if(o==null || !o.QuipEnabled){Status="主动吐槽已关闭";return 0;}
+            if(!MayRun(o)){Status="主动吐槽已关闭";return 0;}
             if(Quiet(o.QuipQuiet,now)){Status="安静时段 "+o.QuipQuiet+"，本轮暂停";return 0;}
             string builtin=Category(name);
             if(builtin==null){Status="未识别到可用前台，可能为桌宠、受保护应用或电脑空闲";return 0;}
@@ -288,7 +298,7 @@ namespace UkagakaBangumi
             out string category,out int seconds,uint pid=0)
         {
             category=null;seconds=0;waiting=waitingKind=null;waitingPid=0;
-            if(options==null || !options.QuipEnabled){
+            if(!MayRun(options) || (manualOnly && !preview)){
                 active=hint=null;observed=default(DateTime);recent.Clear();
                 Status="主动吐槽已关闭";return false;
             }
@@ -339,7 +349,7 @@ namespace UkagakaBangumi
         internal bool Current(AiOptions options,string exe,DateTime now,uint pid=0,string reason=null)
         {
             if(waiting==null)return false;
-            if(options==null || !options.QuipEnabled)return Discard("主动吐槽已关闭");
+            if(!MayRun(options))return Discard("主动吐槽已关闭");
             if(now<observed)return Discard("系统时间变化，回复已过期");
             if((now-requested).TotalSeconds>ExpirySeconds)return Discard("回复已过期");
             if(Gap(now))return Discard("前台采样中断，回复已过期");

@@ -287,13 +287,16 @@ namespace UkagakaBangumi
             finally{Interlocked.Exchange(ref busy,0);}
         }
         internal static async Task<AiWindowCapture> CaptureAsync(string exe,string allowList,
-            int top,int bottom,int left,int right,CancellationToken token,bool visibleDisplay=false,bool anyApp=false)
+            int top,int bottom,int left,int right,CancellationToken token,bool visibleDisplay=false,bool anyApp=false,
+            IntPtr requiredWindow=default(IntPtr),uint requiredPid=0)
         {
             token.ThrowIfCancellationRequested();
             Validate(top,bottom,left,right);
             if(!Allowed(exe,allowList,anyApp))throw new InvalidOperationException("当前应用未获截图授权，本次未发送。");
             Target target;
             try{target=new Target(AiActivity.Normalize(exe),visibleDisplay);}catch{throw Unavailable();}
+            if(requiredWindow!=IntPtr.Zero && (target.Handle!=requiredWindow || target.Pid!=requiredPid))
+                throw Unavailable();
             if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new InvalidOperationException("上次取图尚未结束，已跳过。");
             var watch=Stopwatch.StartNew();
             Task<AiWindowCapture> worker;

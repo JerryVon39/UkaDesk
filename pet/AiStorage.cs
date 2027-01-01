@@ -10,6 +10,8 @@ namespace UkagakaBangumi
 {
     internal sealed class AiOptions
     {
+        // Independent pause latch; resuming never changes individual opt-ins.
+        public bool AiPaused { get; set; }
         public bool Enabled { get; set; }
         public string Provider { get; set; }
         public string DeepSeekEffort { get; set; }
@@ -46,6 +48,7 @@ namespace UkagakaBangumi
         public string QuipDeepSeekEffort { get; set; }
         public string QuipOpenAiEffort { get; set; }
         public string ChatHotkey { get; set; }
+        public string SnapshotHotkey { get; set; }
         public int MaxOutputTokens { get; set; }
         public int DailyRequests { get; set; }
         public decimal DailyUsd { get; set; }
@@ -71,6 +74,7 @@ namespace UkagakaBangumi
             QuipDeepSeekEffort="none";
             QuipOpenAiEffort="medium";
             ChatHotkey="";
+            SnapshotHotkey="";
             MaxOutputTokens=2048;
             DailyRequests=50;
             DailyUsd=1m;
@@ -392,12 +396,16 @@ namespace UkagakaBangumi
             if(o.VisionMode==2 && o.VisionRecipient!=o.QuipProvider)
                 throw new Fault("传图服务商已改变，请重新确认。");
             if(o.VisionMode==2 && !o.VisionAnyApp && String.IsNullOrWhiteSpace(o.VisionApps))
-                throw new Fault("定时传图前，请先指定允许的应用。");
+                throw new Fault("传图前，请先指定允许的应用。");
             if(o.CropTop<0 || o.CropBottom<0 || o.CropLeft<0 || o.CropRight<0 ||
                (long)o.CropTop+o.CropBottom>80 || (long)o.CropLeft+o.CropRight>80)
                 throw new Fault("裁剪值须为非负整数，左右或上下合计各不得超过 80%。");
             if(o.QuipRules==null || !AiActivity.ValidRules(o.QuipRules))
                 throw new Fault("请检查应用规则。每行一个进程名和秒数，例如 code=300，0 表示禁用。");
+        }
+        static bool ValidShortcut(string key)
+        {
+            return key!=null && (key.Length==0 || (key.Length==1 && key[0]>='A' && key[0]<='Z'));
         }
         static void Validate(AiOptions options)
         {
@@ -405,9 +413,10 @@ namespace UkagakaBangumi
             ValidateModels(options.Provider,options.DeepSeekEffort,options.OpenAiEffort);
             ValidateModels(options.QuipProvider,options.QuipDeepSeekEffort,options.QuipOpenAiEffort);
             ValidateQuip(options);
-            if(options.ChatHotkey==null || options.ChatHotkey.Length>1 ||
-               (options.ChatHotkey.Length==1 && (options.ChatHotkey[0]<'A'||options.ChatHotkey[0]>'Z')))
+            if(!ValidShortcut(options.ChatHotkey) || !ValidShortcut(options.SnapshotHotkey))
                 throw new Fault("快捷键请使用一个大写英文字母，留空关闭。");
+            if(options.SnapshotHotkey!="" && options.SnapshotHotkey==options.ChatHotkey)
+                throw new Fault("截图吐槽与聊天的快捷键不能相同。");
             if(options.DailyRequests<0 || options.DailyRequests>10000 || options.DailyUsd<0 || options.DailyUsd>10000)
                 throw new Fault("每日上限应在 0～10000 之间。");
             if(options.MaxOutputTokens<256 || options.MaxOutputTokens>8192)
@@ -424,7 +433,25 @@ namespace UkagakaBangumi
         internal AiOptions Load(){return Locked(Options,false);}
         internal void Save(AiOptions options)
         {
-            Locked(()=>{Validate(options);Write(Settings,Json().Serialize(options));return true;});
+            Locked(()=>{
+                Validate(options);
+                // A settings window may have been opened before the tray
+                // command. A stale draft must never undo a pause or resume.
+                options.AiPaused=Options().AiPaused;
+                Write(Settings,Json().Serialize(options));
+                return true;
+            });
+        }
+
+        internal void SetPaused(bool paused)
+        {
+            Locked(()=>{
+                var options=Options();
+                if(options.AiPaused==paused)return true;
+                options.AiPaused=paused;
+                Write(Settings,Json().Serialize(options));
+                return true;
+            });
         }
 
         // USD per 1M tokens. Peak DeepSeek rates, OpenAI Standard tier with
@@ -455,20 +482,34 @@ namespace UkagakaBangumi
         }
 
         internal AiUsage Today(){return Locked(MeterForToday,false);}
+        enum RequestKind { Chat, Quip, Snapshot }
         internal AiReservation Reserve(string provider,int inputUpperBound,int outputUpperBound)
         {
-            return Reserve(provider,inputUpperBound,outputUpperBound,false);
+            return Reserve(provider,inputUpperBound,outputUpperBound,RequestKind.Chat);
         }
         internal AiReservation ReserveQuip(string provider,int inputUpperBound,int outputUpperBound)
         {
-            return Reserve(provider,inputUpperBound,outputUpperBound,true);
+            return Reserve(provider,inputUpperBound,outputUpperBound,RequestKind.Quip);
         }
-        AiReservation Reserve(string provider,int inputUpperBound,int outputUpperBound,bool quip)
+        internal AiReservation ReserveSnapshot(string provider,int inputUpperBound,int outputUpperBound)
+        {
+            return Reserve(provider,inputUpperBound,outputUpperBound,RequestKind.Snapshot);
+        }
+        AiReservation Reserve(string provider,int inputUpperBound,int outputUpperBound,RequestKind kind)
         {
             return Locked(()=>{
                 ValidateProvider(provider);
                 var options=Options();
-                if(quip ? !options.QuipEnabled : !options.Enabled)
+                if(options.AiPaused)throw new Fault("AI 已暂停，请先恢复 AI。");
+                bool quip=kind!=RequestKind.Chat;
+                if(kind==RequestKind.Snapshot)
+                {
+                    // The caller separately checks the actual target against
+                    // the app list and protection rules before taking a frame.
+                    if(options.VisionMode!=2 || options.VisionRecipient!=provider)
+                        throw new Fault("请先在 AI 设置中授权向当前吐槽模型发送截图。");
+                }
+                else if(quip ? !options.QuipEnabled : !options.Enabled)
                     throw new Fault(quip?"请先开启主动吐槽并保存。":"请先开启 AI 聊天并保存。");
                 if((quip?options.QuipProvider:options.Provider)!=provider)throw new Fault("模型已切换，请重新发送。");
                 if(inputUpperBound<0 || outputUpperBound<1 || outputUpperBound>(quip?options.QuipMaxTokens:options.MaxOutputTokens))

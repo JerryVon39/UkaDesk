@@ -164,6 +164,14 @@ namespace UkagakaBangumi
 
         IntPtr DesktopWindowHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // Do not steal focus from the intended capture target on right-click.
+            if(message==0x0021 && ((lParam.ToInt64()>>16)&0xffff)==0x0204){
+                handled=true;return new IntPtr(3); // WM_MOUSEACTIVATE / MA_NOACTIVATE
+            }
+            if(message==0x0312 && wParam.ToInt32()==SnapshotHotkeyId && _snapshotHotkey!=""){
+                handled=true;
+                if(!AiPaused)SnapshotKeyPressed();
+            }
             if(message==0x0312 && wParam.ToInt32()==AiHotkeyId && _aiHotkey!="")
             {
                 handled=true;

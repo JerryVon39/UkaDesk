@@ -47,6 +47,7 @@ static class StorageTest
             ChatHotkey="B",MaxOutputTokens=512,DailyRequests=5,DailyUsd=0.50m });
         var opt=a.Load();
         Check(opt.QuipUserFocus,"existing profiles pick up user focus");
+        Check(!opt.AiPaused && opt.SnapshotHotkey=="","older preferences migrate to active master and no snapshot shortcut");
         Check(opt.Enabled && opt.Provider=="openai" && opt.DeepSeekEffort=="high" && opt.OpenAiEffort=="xhigh" &&
             opt.ChatHotkey=="B" && opt.MaxOutputTokens==512 && opt.DailyRequests==5 && opt.DailyUsd==0.50m &&
             opt.QuipProvider=="openai" && !opt.QuipEnabled && opt.QuipDeepSeekEffort=="none" && opt.QuipOpenAiEffort=="medium",
@@ -176,6 +177,94 @@ static class StorageTest
         m.Quips.EstimatedRequests++;m.Quips.Requests++;Fixture(dir,"usage",m);
         Reject(()=>a.ReserveQuip("openai",10,1),"impossible quip subset blocks calls");
     }
+    static void PauseAndSnapshots()
+    {
+        // Dedicated synthetic install, never the running application.
+        const string app="manual capture";
+        var a=New(app);
+        var b=New(app);
+        var o=a.Load();
+        Check(!o.AiPaused && o.SnapshotHotkey=="","fresh install starts unpaused without global shortcut");
+        a.SetPaused(true);
+        Check(b.Load().AiPaused && !b.Load().Enabled && !b.Load().QuipEnabled,"pause persists before first setup");
+        b.SetPaused(false);
+        Check(!a.Load().AiPaused && !a.Load().Enabled && !a.Load().QuipEnabled,"resuming never opts in to chat or timers");
+        o.ChatHotkey="J";
+        foreach(string bad in new[]{null,"x","F2","1"," ","J","Ａ"}){
+            o.SnapshotHotkey=bad;
+            Reject(()=>a.Save(o),"invalid or overlapping snapshot shortcut");
+        }
+        o.SnapshotHotkey="P";o.QuipProvider="openai";o.QuipMaxTokens=350;
+        o.QuipIntervalSeconds=300;o.QuipDailyLimit=5;o.QuipReadSeconds=20;
+        o.QuipRules="chrome=0";o.CropLeft=10;o.QuipUserFocus=false;
+        a.Save(o);
+        Reject(()=>a.ReserveSnapshot("openai",200,30),"off means no snapshots");
+        o.VisionMode=1;a.Save(o);
+        Reject(()=>b.ReserveSnapshot("openai",200,30),"local preview is not transmission permission");
+        o.VisionMode=2;o.VisionRecipient="openai";o.VisionApps="notepad.exe";a.Save(o);
+        Check(b.Load().SnapshotHotkey=="P" && b.Load().ChatHotkey=="J","independent shortcut round trip");
+        Reject(()=>a.ReserveSnapshot("deepseek",200,30),"unapproved provider cannot take over a manual request");
+        Reject(()=>a.ReserveSnapshot("openai",200,351),"manual output limit enforced");
+        Reject(()=>a.ReserveQuip("openai",200,30),"manual image consent does not authorize automatic quips");
+        Check(a.Today().Requests==0,"denied snapshots do not reserve budget");
+        var manual=a.ReserveSnapshot("openai",200,30);
+        Check(manual.IsQuip && b.Today().Quips.EstimatedRequests==1,"manual request independent of scheduled quips and chat");
+        a.Finish(manual,160,20,120);
+        o.Enabled=true;o.QuipEnabled=true;a.Save(o);
+        a.SetKey("deepseek",Secret);a.SetKey("openai",Secret+"-alt");
+        var keys=Directory.GetFiles(scratch,"key-*.bin",SearchOption.AllDirectories);
+        var encrypted=keys.Select(File.ReadAllBytes).ToArray();
+        var chat=a.Reserve("deepseek",200,20);
+        var pending=a.ReserveQuip("openai",100,10);
+        var snap=a.ReserveSnapshot("openai",500,30);
+        string before=new JavaScriptSerializer().Serialize(a.Load());
+        var stale=b.Load();
+        b.SetPaused(true);a.SetPaused(true);
+        Check(a.Load().AiPaused && !New().Load().AiPaused,"pause survives reload and stays installation scoped");
+        Reject(()=>a.Reserve("deepseek",200,30),"paused chat blocked");
+        Reject(()=>a.ReserveQuip("openai",200,30),"paused automatic quip blocked");
+        Reject(()=>a.ReserveSnapshot("openai",200,30),"paused manual snapshot blocked");
+        Check(b.Today().Requests==4 && b.Today().EstimatedRequests==3,"blocked attempts add no reservations");
+        a.Finish(chat,130,12,0);a.Finish(snap,220,5,0);a.Release(pending);
+        var m=b.Today();
+        Check(m.Requests==3 && m.OpenAi.Requests==2 && m.DeepSeek.Requests==1 && m.Quips.Requests==2 &&
+            m.Quips.InputTokens==380 && m.Quips.OutputTokens==25 && m.Quips.CachedTokens==120 &&
+            m.EstimatedRequests==0 && m.Quips.ReservedUsd==0 &&
+            m.CostUsd==m.Quips.CostUsd+AiStorage.Estimate("deepseek",130,12,0),
+            "in-flight settlement and refund still work while paused");
+        b.SetPaused(false);a.SetPaused(false);
+        Check(before==new JavaScriptSerializer().Serialize(a.Load()),"pause and resume preserve every other setting");
+        Check(keys.Length>0 && keys.Select((p,i)=>File.ReadAllBytes(p).SequenceEqual(encrypted[i])).All(x=>x) &&
+            b.GetKey("deepseek")==Secret && b.GetKey("openai")==Secret+"-alt","pause never rewrites encrypted keys");
+        stale.QuipReadSeconds=51;
+        Parallel.Invoke(()=>a.SetPaused(true),()=>b.Save(stale));
+        var saved=a.Load();
+        Check(saved.AiPaused && saved.QuipReadSeconds==51,"concurrent pause and preferences save preserve both changes");
+        b.Save(o);
+        Check(a.Load().AiPaused,"old settings draft cannot resume AI");
+        a.SetPaused(false);b.Save(saved);
+        Check(!a.Load().AiPaused,"old settings draft cannot pause AI");
+        var resumed=b.ReserveSnapshot("openai",200,30);b.Release(resumed);
+        Check(a.Today().Requests==3,"resumed manual calls obey the original meter");
+        o=a.Load();o.DailyRequests=3;a.Save(o);
+        Reject(()=>a.ReserveSnapshot("openai",200,30),"manual shares overall count");
+        o.DailyRequests=10;o.DailyUsd=0;a.Save(o);
+        Reject(()=>a.ReserveSnapshot("openai",200,30),"manual shares overall cost cap");
+        o.DailyUsd=1m;o.QuipDailyLimit=2;a.Save(o);
+        Reject(()=>a.ReserveSnapshot("openai",200,30),"manual respects exhausted quip count");
+        o.QuipDailyLimit=3;a.Save(o);
+        int count=0;
+        Parallel.For(0,10,i=>{
+            try{
+                if(i%2==0)New(app).ReserveQuip("openai",1,1);
+                else New(app).ReserveSnapshot("openai",1,1);
+                Interlocked.Increment(ref count);
+            }catch(InvalidOperationException){}
+        });
+        Check(count==1 && a.Today().Quips.Requests==3 && a.Today().Requests==4,
+            "manual and scheduled requests compete for the last slot atomically");
+    }
+
     static void Test()
     {
         Environment.SetEnvironmentVariable("QA_OUT","not-absolute");
@@ -318,11 +407,15 @@ static class StorageTest
         Check(a.Today().OpenAi.EstimatedRequests==7 && a.Today().SettledUsd==0,"parallel budgets preserve provider totals");
         Compatibility(owner,a);
         Quips(owner,a);
+        PauseAndSnapshots();
         string usage=Path.Combine(owner,"usage.bin");
         File.WriteAllBytes(usage,new byte[]{1,2,3});
         Reject(()=>a.Reserve("openai",1,1),"damaged budget stops calls");
         File.WriteAllBytes(Path.Combine(owner,"options.bin"),new byte[]{1,2,3});
         Reject(()=>a.Load(),"damaged options do not auto-enable");
+        Reject(()=>a.Save(new AiOptions()),"damaged options not overwritten when saving");
+        Reject(()=>a.SetPaused(false),"damaged options not overwritten on resume");
+        Check(File.ReadAllBytes(Path.Combine(owner,"options.bin")).SequenceEqual(new byte[]{1,2,3}),"damaged preferences remain intact");
         Check(Directory.GetFiles(scratch,"*.tmp",SearchOption.AllDirectories).Length==0,"atomic writes leave no scratch files");
         Console.WriteLine("PASS "+checks+" storage checks");
     }

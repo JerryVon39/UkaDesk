@@ -1,6 +1,6 @@
 # Offline WPF interaction check in an unpacked throwaway copy.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Zip)
+param([Parameter(Mandatory)][string]$Zip,[switch]$WindowTest)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $base=$env:CODEX_PROJECT_TEMP
@@ -43,6 +43,11 @@ try{
     $start.Environment['WEBVIEW2_USER_DATA_FOLDER']="$work\webview"
     $start.Environment['BGM_BASE']=$start.Environment['BGM_BROADCAST_URL']='http://127.0.0.1:1'
     $start.Environment['QA_OUT']=$work
+    if($WindowTest){
+        & "$fw\csc.exe" /nologo /codepage:65001 /platform:x64 /target:winexe "/out:$bin\UkaStillFixture.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$PSScriptRoot\UkaStillFixture.cs"
+        if($LASTEXITCODE){throw 'Synthetic foreground build failed'}
+        $start.Environment['QA_WINDOW_TEST']='1'
+    }
     $proc=[Diagnostics.Process]::Start($start)
     $stdout=$proc.StandardOutput.ReadToEndAsync()
     $stderr=$proc.StandardError.ReadToEndAsync()

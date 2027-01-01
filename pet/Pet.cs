@@ -3640,6 +3640,7 @@ namespace UkagakaBangumi
                 IntPtr handle = new WindowInteropHelper(this).Handle;
                 if (_recallKeyRegistered && handle != IntPtr.Zero) UnregisterHotKey(handle, RecallHotkey);
                 if(_aiHotkey!="" && handle!=IntPtr.Zero)UnregisterHotKey(handle,AiHotkeyId);
+                if(_snapshotHotkey!="" && handle!=IntPtr.Zero)UnregisterHotKey(handle,SnapshotHotkeyId);
                 if (_panelHost != null) _panelHost.Dispose();
             }
         }

@@ -106,6 +106,7 @@ namespace UkagakaBangumi
             {
                 IntPtr hwnd=new WindowInteropHelper(this).Handle;
                 IntPtr foreground=GetForegroundWindow();
+                TrackQuipTarget(foreground);
                 bool full;
                 _screenBlock=InspectForeground(foreground,hwnd,out full);
                 if(_screenBlock!=null)return; // don't flash a hidden pet on transient focus loss

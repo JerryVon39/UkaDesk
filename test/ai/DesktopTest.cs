@@ -170,6 +170,7 @@ class DesktopTest
         Call("TickQuips");
         await Wait(()=>!Quipping,"quip settles");
         Check(calls==prior+1 && body.Contains("编程开发") && body.Contains("medium") && !body.Contains("再见。") && !body.Contains("放映结束") && !body.Contains(Fake),"only safe facts and voice, one request at a time");
+        Console.WriteLine("Quip disposition: "+Call("QuipStatus"));
         Check((bool)P("_aiLine") && (bool)P("_bubbleIsChatter") && HasStar && (bool)P("_quipReading") && body.Contains("桌前的人") && ((string)P("_full")).Contains("你把写代码"),"one request selected task-related line with a star");
         await Wait(()=>P("_typer")==null || !((DispatcherTimer)P("_typer")).IsEnabled,"quip completes in balloon");
         Check(((TextBlock)P("_bubbleHeading")).Text.IndexOf("AI",StringComparison.Ordinal)<0,"role name only");
@@ -232,10 +233,62 @@ class DesktopTest
         Tap(Options,"ai-save");Check(P("_activity")==null && !((DispatcherTimer)P("_quipTimer")).IsEnabled,"disabling stops sampler");
         Call("OpenAiChat");quipReply=null;
     }
+    static bool Paused {get{return (bool)pet.GetType().GetProperty("AiPaused",F).GetValue(pet,null);}}
+    static void MenuChecks()
+    {
+        int prior=calls;
+        Call("OpenDeskMenu",true);
+        var tray=(Window)P("_deskMenu");
+        Shot(tray,"tray");
+        Check(Get<Button>(tray,"tray-ai-snapshot").IsEnabled && !Paused,"tray offers an immediate snapshot");
+        Tap(tray,"tray-ai-pause");
+        Check(Paused && !Get<Button>(tray,"tray-ai-snapshot").IsEnabled &&
+              AutomationProperties.GetItemStatus(Get<Button>(tray,"tray-ai-pause")).Contains("已暂停"),"tray pause locks snapshot in place");
+        Shot(tray,"tray-paused");
+        Call("CloseDeskMenu");Call("OpenDeskMenu",false);
+        var home=(Window)P("_deskMenu");
+        Check(!Get<Button>(home,"pet-ai-snapshot").IsEnabled,"portrait and tray share pause");
+        Tap(home,"pet-ai-pause");Check(!Paused && Get<Button>(home,"pet-ai-snapshot").IsEnabled,"portrait resumes");
+        Tap(home,"pet-ai-snapshot");
+        Check(Options!=null && calls==prior && !Quipping,"no image opt-in routes to settings without billing");
+        Tap(Options,"ai-cancel");
+    }
+    static async Task PauseChecks()
+    {
+        int prior=calls;
+        Tap(Chat,"ai-settings-open");
+        Check(Get<ComboBox>(Options,"ai-shot-hotkey").SelectedIndex==0,"no global image shortcut by default");
+        var hot=Get<ComboBox>(Options,"ai-hotkey");var shot=Get<ComboBox>(Options,"ai-shot-hotkey");
+        hot.SelectedIndex=shot.SelectedIndex=14;Tap(Options,"ai-save");
+        Check(Options!=null && Get<TextBlock>(Options,"ai-feedback").Text.Contains("同一个"),"prevent shortcut collision");
+        hot.SelectedIndex=shot.SelectedIndex=0;
+        Tap(Options,"ai-power");Write("unsent");
+        Check(Paused && !Get<Button>(Chat,"ai-send").IsEnabled && !Get<Button>(Options,"ai-test").IsEnabled &&
+            !Get<Button>(Options,"ai-models").IsEnabled && !Get<Button>(Options,"ai-local-preview").IsEnabled,
+            "power blocks chat, probe and image controls");
+        Call("RequestSnapshotQuip");Call("PreviewQuip");Call("TickQuips");
+        Tap(Options,"ai-save");Check(Paused && Options==null && calls==prior,"ordinary save preserves pause");
+        Call("ToggleAiPaused");
+        Check(!Paused && Get<TextBox>(Chat,"ai-input").Text=="unsent" && P("_activity")==null && calls==prior,"resume keeps draft and automatic quips off");
+        Write("");Tap(Chat,"ai-settings-open");
+        var enable=Get<CheckBox>(Options,"ai-quip-enable");enable.IsChecked=true;Tap(Options,"ai-save");
+        Call("PreviewQuip");Check(P("_activity")!=null && ((DateTime)P("_previewAt"))>DateTime.Now,"preview waiting");
+        Call("ToggleAiPaused");Check(Paused && P("_activity")==null && (DateTime)P("_previewAt")==DateTime.MinValue &&
+            !((DispatcherTimer)P("_quipTimer")).IsEnabled,"pause cancels timer and preview");
+        Call("ToggleAiPaused");Check(P("_activity")!=null && calls==prior && (DateTime)P("_previewAt")==DateTime.MinValue,"no replay on resume");
+        Tap(Chat,"ai-settings-open");Get<CheckBox>(Options,"ai-quip-enable").IsChecked=false;
+        Tap(Options,"ai-save");
+        slow=true;Write("paused in flight");Tap(Chat,"ai-send");await Wait(()=>Busy && calls==prior+1,"chat in flight");
+        Call("ToggleAiPaused");await Task.Delay(540);slow=false;
+        Check(Paused && !Busy && History.Count==0 && !(bool)P("_aiLine"),"late answer cannot appear after pausing");
+        Check(Get<TextBox>(Chat,"ai-input").Text=="paused in flight","interrupted chat stays editable without replay");
+        Call("ToggleAiPaused");Write("");
+    }
     static async Task Test()
     {
         await Task.Delay(750);
         Call("DismissBubble");
+        MenuChecks();
         Call("OpenDeskMenu",false);
         var menu=(Window)P("_deskMenu");
         Shot(menu,"menu");Tap(menu,"pet-ai-chat");
@@ -332,6 +385,7 @@ class DesktopTest
         Tap(Chat,"ai-clear");await Task.Delay(450);slow=false;
         Check(!Busy && History.Count==0 && !(bool)P("_aiLine"),"clearing during streaming suppresses late completion");
         await QuipChecks();
+        await PauseChecks();
         Tap(Chat,"ai-settings-open");Get<TextBox>(Options,"ai-limit-count").Text="0";Tap(Options,"ai-save");
         int before=calls;Write("limit");Tap(Chat,"ai-send");
         Check(calls==before && !Busy && Get<TextBlock>(Chat,"ai-chat-status").Text.Contains("上限"),"quota stops sends before IO");
@@ -343,8 +397,70 @@ class DesktopTest
         string state=File.ReadAllText(Path.Combine(root,"data","state.json"));
         Check(!state.Contains("放映结束") && !state.Contains("PRIVATE_THINKING") && !state.Contains(Fake),"no response, reasoning or key in state");
     }
+    static async Task SnapshotChecks()
+    {
+        // Only a named synthetic process. Never take a display screenshot.
+        await Task.Delay(600);
+        Call("DismissBubble");Call("OpenAiSettings");
+        Tap(Options,"ai-key-openai");Get<PasswordBox>(Options,"ai-key").Password=Fake;
+        Get<ComboBox>(Options,"ai-vision-mode").SelectedIndex=2;
+        Get<ComboBox>(Options,"ai-vision-surface").SelectedIndex=0;
+        Get<TextBox>(Options,"ai-vision-apps").Text="UkaStillFixture.exe";
+        Get<CheckBox>(Options,"ai-confirm-images").IsChecked=true;
+        Check(!Get<CheckBox>(Options,"ai-quip-enable").IsChecked.Value && !Get<CheckBox>(Options,"ai-enable").IsChecked.Value &&
+              !Get<CheckBox>(Options,"ai-vision-any").IsChecked.Value,"both automatic quips and chat off, only a single synthetic app authorized");
+        Tap(Options,"ai-save");
+        Check(Options==null && P("_activity")==null && (bool)P("_snapshotPermitted") && calls==0,"manual mode without automatic sampler");
+        var proc=new ProcessStartInfo(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"UkaStillFixture.exe")){UseShellExecute=false};
+        using(var fixture=Process.Start(proc)){
+            try{
+                var activity=typeof(PetWindow).Assembly.GetType("UkagakaBangumi.AiActivity");
+                var fg=activity.GetMethod("Foreground",BindingFlags.Static|BindingFlags.NonPublic,null,Type.EmptyTypes,null);
+                Func<bool> ready=()=>!fixture.HasExited && (string)fg.Invoke(null,null)=="ukastillfixture";
+                await Wait(ready,"authorized foreground available",31000);
+                await Task.Delay(250);Call("DismissBubble");
+                await Wait(ready,"foreground stable before opening menu",12000);
+                var vault=P("_aiStorage");
+                var saved=vault.GetType().GetMethod("Load",F).Invoke(vault,null);
+                Check((string)saved.GetType().GetProperty("VisionApps").GetValue(saved,null)=="UkaStillFixture.exe","one approved process persisted");
+                var watch=Stopwatch.StartNew();
+                quipReply="[tease]你把编译交给机器，给它监工倒成了全职。";
+                Call("OpenDeskMenu",false);var home=(Window)P("_deskMenu");
+                Check((uint)Field(P("_requestedTarget"),"Pid")==(uint)fixture.Id,"menu pinned synthetic process");
+                Tap(home,"pet-ai-snapshot");
+                Check(P("_deskMenu")==null,"menu closes before dispatch");
+                await Wait(()=>!Quipping && !(bool)P("_snapshotStarting"),"finished immediate quip",6800);
+                Console.WriteLine("Focus restored="+ready());Console.WriteLine("Snapshot: "+Call("QuipStatus")+" in "+watch.ElapsedMilliseconds+"ms");
+                Check(calls==1 && body!=null && body.Contains("input_image") && body.Contains("data:image/jpeg;base64,") &&
+                    !body.Contains("UkaStillFixture") && !body.Contains(Fake) && watch.ElapsedMilliseconds<5500,"single authorized JPEG request without preview countdown");
+                Check(HasStar && ((string)P("_full")).Contains("监工") && ((IList)P("_quipReviews"))[0].ToString().Contains("手动截图"),"one-shot reply used normal starred balloon");
+                Check(P("_activity")==null && !((DispatcherTimer)P("_quipTimer")).IsEnabled,"no recurring requests after manual use");
+                Call("DismissBubble");await Task.Delay(900);
+                Check(ready(),"target restored after menu");
+                Call("OpenDeskMenu",true);var tray=(Window)P("_deskMenu");
+                quipReply="[think]你给每个测试盖章，谁来验收你这位验收员？";
+                Tap(tray,"tray-ai-snapshot");
+                await Wait(()=>!Quipping && !(bool)P("_snapshotStarting"),"tray snapshot finishes");
+                Check(calls==2 && HasStar && P("_activity")==null,"tray also works with auto disabled");
+                Call("DismissBubble");await Task.Delay(890);
+                Call("SnapshotKeyPressed");Call("SnapshotKeyPressed");Call("ToggleAiPaused");
+                await Task.Delay(540);
+                Check(calls==2 && Paused && !Quipping,"pause while menu settles aborts queued shot");
+                Call("ToggleAiPaused");await Task.Delay(870);
+                Check(ready(),"hotkey target still belongs to the controlled window");
+                quipReply="[tease]等测试放你下班，先看看谁给测试放假。";
+                Call("SnapshotKeyPressed");Call("SnapshotKeyPressed");
+                await Wait(()=>!Quipping && !(bool)P("_snapshotStarting"),"hotkey completes");
+                Check(calls==3 && HasStar,"hotkey consumes one call even if repeated");
+                Call("DismissBubble");
+                Call("OpenAiSettings");
+                Check(Get<TextBlock>(Options,"ai-usage-quips").Text.Contains("126"),"manual calls charged to quip meter");
+                Tap(Options,"ai-cancel");
+            }finally{if(!fixture.HasExited)fixture.CloseMainWindow();}
+        }
+    }
     static async void Run(){
-        try{await Test();Console.WriteLine("Total "+checks);rc=0;}
+        try{if(Environment.GetEnvironmentVariable("QA_WINDOW_TEST")=="1")await SnapshotChecks();else await Test();Console.WriteLine("Total "+checks);rc=0;}
         catch(Exception e){Console.WriteLine("FAIL "+e);if(Options!=null)Shot(Options,"failure");else if(Cards!=null)Shot(Cards,"failure");else if(P("_aiChat")!=null)Shot(Chat,"failure");}
         finally{if(rc==0)pet.Close();Application.Current.Shutdown();}
     }

@@ -208,10 +208,31 @@ static class ActivityTest
         Check(NoEarlyCall(a,o,"code",45,102) && Sample(a,o,"code",102),"strict mode respects explicit application interval");
         o.QuipEnabled=false;Check(!Sample(a,o,"code",105) && a.LocalHint=="","disabling clears local process hint");
     }
+    static void Snapshot()
+    {
+        var o=Options();o.QuipEnabled=false;o.Enabled=false;
+        var a=AiActivity.ForManualSnapshot();
+        Check(!Sample(a,o,"code",1,true),"manual only still needs a grant");
+        o.VisionMode=2;o.VisionRecipient=o.QuipProvider;
+        o.QuipStableSeconds=240;o.QuipIntervalSeconds=7200;o.QuipChance=0;
+        Check(!Sample(a,o,"code",3),"manual gate never fires automatically");
+        Check(Sample(a,o,"code",4,true) && category=="编程开发","manual snapshot can run when both automatic quips and chat are disabled");
+        Check(a.Current(o,"code",Start.AddSeconds(5)),"manual delivery checks same activity");
+        o.AiPaused=true;
+        Check(!a.Current(o,"code",Start.AddSeconds(6)) && !Sample(a,o,"code",7,true),"pause halts manual delivery and capture");
+        o.AiPaused=false;o.QuipRules="code=0";
+        Check(!Sample(a,o,"code",8,true),"manual respects blocked app");
+        o.QuipRules="";o.QuipQuiet="10:00-12:00";
+        Check(!Sample(a,o,"code",9,true),"manual respects quiet period");
+        o.QuipQuiet="";
+        Check(!Sample(a,o,"keepass",10,true),"manual never authorizes a protected app");
+        Check(!Sample(new AiActivity(),o,"code",11,true),"ordinary preview does not opt into automatic mode");
+        Check(!o.Enabled && !o.QuipEnabled,"no mutation of preferences");
+    }
     static int Main()
     {
         try{
-            Rules();Privacy();Schedule();Freshness();Mapping();Frequency();Delivery();
+            Rules();Privacy();Schedule();Freshness();Mapping();Frequency();Delivery();Snapshot();
             Console.WriteLine("PASS "+count+" activity checks");return 0;
         }catch(Exception e){Console.Error.WriteLine("FAIL "+e.Message);return 1;}
     }

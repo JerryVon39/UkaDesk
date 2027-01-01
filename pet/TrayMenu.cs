@@ -14,7 +14,15 @@ namespace UkagakaBangumi
         {
             bool Compact { get { return page=="tray" || page=="fullscreen"; } }
             double PreferredWidth { get { return Compact ? 286 : 300; } }
-            double PreferredHeight { get { return Compact ? (page=="tray" && pet.VisionActive?377:342) : 440; } }
+            double PreferredHeight
+            {
+                get
+                {
+                    if (page=="tray") return pet.VisionActive?420:387;
+                    if (page=="fullscreen") return 342;
+                    return page=="home" || !tray ? 476 : 440;
+                }
+            }
             bool savingChoice;
             string trayError;
 
@@ -23,6 +31,7 @@ namespace UkagakaBangumi
                 HomeHeader(true);
                 var caption=LabelText(!pet.IsVisible ? (pet._autoHidden?"立绘图层 · 全屏暂隐":"立绘图层 · 已隐藏") :
                     "立绘图层",muted,12,true);
+                if(pet.AiPaused)caption.Text+=" · AI 已暂停";
                 caption.Height=22;
                 caption.Margin=new Thickness(7,0,7,1);
                 body.Children.Add(caption);
@@ -43,6 +52,7 @@ namespace UkagakaBangumi
                 recall.ToolTip="在鼠标所在屏幕找回立绘";
                 primary.Children.Add(recall);
                 body.Children.Add(primary);
+                AiQuickActions();
                 Rule(body);
                 string mode=pet._fullscreenMode=="immersive"?"沉浸模式":
                     pet._fullscreenMode=="companion"?"陪伴模式":"助手模式";
@@ -54,7 +64,7 @@ namespace UkagakaBangumi
                 silence.ToolTip=quiet?"取消临时安静，不中断专注计时":"立即安静 30 分钟。更多时长可在「专注与安静」中选择。";
                 AutomationProperties.SetHelpText(silence,(string)silence.ToolTip);
                 if(pet.VisionActive){
-                    var privacy=Row("stop-vision","立即关闭截图",pet._quipOptions.VisionDisplay?"整屏传图中":"窗口传图中",false,delegate{
+                    var privacy=Row("stop-vision","立即关闭截图",pet.AiPaused?"AI 已暂停":pet._quipOptions.VisionDisplay?"整屏传图中":"窗口传图中",false,delegate{
                         try{pet.DisableVision();trayError=null;}catch{trayError="未能关闭截图，请打开 AI 设置核对。";}
                         RenderPage("quiet");
                     });

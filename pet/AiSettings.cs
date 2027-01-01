@@ -73,25 +73,30 @@ namespace UkagakaBangumi
         {
             return "$"+value.ToString("0.00####",CultureInfo.InvariantCulture);
         }
-        bool TryAiShortcut(IntPtr handle,string next)
+        bool BindAiPair(IntPtr handle,string chat,string shot)
         {
-            if(handle==IntPtr.Zero)return false;
-            next=next??"";
-            if(next==_aiHotkey)return true;
-            if(next.Length>0 && (next.Length!=1 || next[0]<'A' || next[0]>'Z'))return false;
-            var old=_aiHotkey;
-            if(old!="")UnregisterHotKey(handle,AiHotkeyId);
-            _aiHotkey="";
-            if(next=="")return true;
-            if(RegisterHotKey(handle,AiHotkeyId,0x4003,(uint)next[0])){_aiHotkey=next;return true;}
-            if(old!="" && RegisterHotKey(handle,AiHotkeyId,0x4003,(uint)old[0]))_aiHotkey=old;
-            return false;
+            if(_aiHotkey!="")UnregisterHotKey(handle,AiHotkeyId);
+            if(_snapshotHotkey!="")UnregisterHotKey(handle,SnapshotHotkeyId);
+            _aiHotkey=_snapshotHotkey="";
+            if(chat!="" && RegisterHotKey(handle,AiHotkeyId,0x4003,(uint)chat[0]))_aiHotkey=chat;
+            if(shot!="" && RegisterHotKey(handle,SnapshotHotkeyId,0x4003,(uint)shot[0]))_snapshotHotkey=shot;
+            return _aiHotkey==chat && _snapshotHotkey==shot;
+        }
+        bool TryAiPair(IntPtr handle,string chat,string shot)
+        {
+            if(handle==IntPtr.Zero || (chat!="" && chat==shot))return false;
+            if(_aiHotkey==chat && _snapshotHotkey==shot)return true;
+            string oldChat=_aiHotkey,oldShot=_snapshotHotkey;
+            if(BindAiPair(handle,chat,shot))return true;
+            BindAiPair(handle,oldChat,oldShot);return false;
         }
         void StartAiShortcut(IntPtr handle)
         {
-            if(_selfTest)return;
-            try { TryAiShortcut(handle,AiVault.Load().ChatHotkey); }
-            catch { /* Settings can still be opened for repair. */ }
+            if(_selfTest || handle==IntPtr.Zero)return;
+            try{
+                var o=AiVault.Load();
+                BindAiPair(handle,o.ChatHotkey,o.SnapshotHotkey);
+            }catch{ /* Settings can still be opened for repair. */ }
         }
         void OpenAiSettings()
         {
@@ -117,7 +122,8 @@ namespace UkagakaBangumi
             readonly Button preview;
             readonly StackPanel quips;
             readonly ScrollViewer scroll;
-            readonly ComboBox model,strength,quipModel,quipStrength,shortcut;
+            readonly ComboBox model,strength,quipModel,quipStrength,shortcut,shotShortcut;
+            readonly Button power;
             readonly TextBox count,budget,tokens;
             readonly TextBlock providerText,secretInfo,usage,status,modelId,forecast,reserved,legacy;
             readonly Button save,test,discover,forget;
@@ -162,14 +168,16 @@ namespace UkagakaBangumi
                 DockPanel.SetDock(jump,Dock.Right);
                 AiText(head,"AI 设置","settings-title",18,true);
                 var switches=new WrapPanel();
+                power=pet.UtilityButton(switches,"暂停 AI","ai-power",pet.ToggleAiPaused);
+                power.Margin=new Thickness(0,0,14,2);
                 enabled=pet.CompanionOption(switches,"启用 AI 聊天","ai-enable",options.Enabled,delegate{});
                 enabled.Margin=new Thickness(1,5,25,5);
-                quipEnabled=pet.CompanionOption(switches,"启用主动吐槽","ai-quip-enable",options.QuipEnabled,delegate(bool on){
-                    if(status!=null)status.Text=on?"保存后开始按设定观察前台活动，并可能产生 API 费用。":"保存后停止自动观察与吐槽。";
+                quipEnabled=pet.CompanionOption(switches,"自动吐槽","ai-quip-enable",options.QuipEnabled,delegate(bool on){
+                    if(status!=null)status.Text=on?"保存后开始按设定观察前台活动，并可能产生 API 费用。":"保存后停止定时吐槽，仍可主动截图。";
                     UpdatePreview();
                 });
                 body.Children.Add(switches);
-                AiText(body,"主动吐槽会发送人格、前台应用类别和停留时间，不带聊天记录。默认不截图。开启定时传图后，前台窗口或所在显示器的内容会发给所选模型。","quip-note",12);
+                AiText(body,"关闭自动吐槽仍可右键立绘或托盘点「截图吐槽」。暂停 AI 会同时停用聊天、自动吐槽、手动截图和连接测试，保留原设置。","quip-note",12);
 
                 var models=Card(body);
                 ModelRow(models,"聊天模型","聊天思考强度","",selection,out model,out strength);
@@ -241,7 +249,7 @@ namespace UkagakaBangumi
                 DockPanel.SetDock(defaults,Dock.Right);
                 AiText(quipHead,"主动吐槽",null,15,true);
                 quipStatus=AiText(quips,"","quip-status",13,true);
-                AiText(quips,"试吐槽按已保存的设置真实调用 API。点击后请在 6 秒内切到目标应用，停留在桌宠不会请求。",null,12);
+                AiText(quips,"这里试用自动吐槽，6 秒后按已保存的设置调用 API。要立即截图，请用右键菜单或在「截图范围」设置快捷键。",null,12);
                 BuildQuipMode();
                 var controlsGrid=new UniformGrid{Columns=3};
                 interval=Input(controlsGrid,"间隔（秒）","quip-interval",options.QuipIntervalSeconds.ToString());
@@ -300,6 +308,12 @@ namespace UkagakaBangumi
                 letters=new[]{""}.Concat(Enumerable.Range(65,26).Select(i=>((char)i).ToString())).ToArray();
                 shortcut=AppearanceOptions("聊天快捷键","ai-hotkey",letters.Select(s=>s==""?"关闭":"Ctrl + Alt + "+s),Math.Max(0,Array.IndexOf(letters,options.ChatHotkey)));
                 keys.Children.Add(shortcut);body.Children.Add(keys);
+                var shotKeys=new DockPanel{Margin=new Thickness(0,5,0,0)};
+                var shotLabel=AiText(shotKeys,"截图吐槽快捷键",null,13,true);shotLabel.Margin=new Thickness(0,6,13,4);
+                DockPanel.SetDock(shotLabel,Dock.Left);
+                shotShortcut=AppearanceOptions("截图吐槽快捷键","ai-shot-hotkey",letters.Select(s=>s==""?"关闭":"Ctrl + Alt + "+s),Math.Max(0,Array.IndexOf(letters,options.SnapshotHotkey)));
+                shotKeys.Children.Add(shotShortcut);vision.Children.Add(shotKeys);
+                AiText(vision,"截图快捷键默认关闭。按下后直接把已授权的前台画面发给吐槽模型，不逐次确认。",null,12);
 
                 var feedback=new StackPanel();
                 status=AiText(feedback,"AI 聊天已关闭。仍可使用本地「说句话」。","feedback",13);
@@ -311,7 +325,7 @@ namespace UkagakaBangumi
                 win.Closed+=delegate{
                     EndVisionSettings();
                     closed=true;CancelProbe();foreach(var box in drafts)box.Clear();
-                    pet._refreshAiUsage=null;pet._aiSetupWindow=null;
+                    pet._refreshAiUsage=null;pet._aiSetupWindow=null;pet._syncAiPower=null;pet._visionHelp=null;
                 };
                 win.Activated+=delegate{pet.SetPreferencePalette(win,new MenuPalette(pet,false,true));Stats();};
                 pet.BindAgentPanel(win,root);AiPrimary(save);
@@ -326,9 +340,27 @@ namespace UkagakaBangumi
                 quipStrength.SelectionChanged+=delegate{UpdatePreview();};
                 ShowEffort(strength,selection,effort);ShowEffort(quipStrength,quipSelection,quipEffort);
                 ShowKey(selection);Stats();
-                if(options.QuipEnabled)status.Text="主动吐槽已启用。点「吐槽频率」查看状态与设置。";
-                else if(options.Enabled)status.Text="聊天已启用，主动吐槽已关闭。";
-                if((options.ChatHotkey??"")!=pet._aiHotkey)status.Text="快捷键未能注册，请换一个字母。";
+                pet._syncAiPower=SyncPower;
+                pet._visionHelp=delegate(string why){ShowVision();status.Text=why;};
+                SyncPower();
+                if(options.ChatHotkey!=pet._aiHotkey || options.SnapshotHotkey!=pet._snapshotHotkey)status.Text="快捷键未能注册，请换一个字母。";
+            }
+            void SyncPower()
+            {
+                bool paused=pet.AiPaused;
+                power.Content=paused?"恢复 AI":"暂停 AI";
+                AutomationProperties.SetName(power,power.Content.ToString());
+                if(paused){
+                    CancelProbe();
+                    if(inspectCancel!=null)inspectCancel.Cancel();
+                    if(viewer!=null)viewer.Close();
+                }
+                test.IsEnabled=discover.IsEnabled=!paused && query==null;
+                inspect.IsEnabled=!paused && visionMode.SelectedIndex>0 && inspectCancel==null;
+                status.Text=paused?"AI 已暂停。恢复时继续使用已保存的设置，不补发暂停期间的请求。":
+                    options.QuipEnabled?"自动吐槽已启用。点「吐槽频率」查看状态。":
+                    options.VisionMode==2?"自动吐槽已关闭，可按需截图吐槽。":"自动吐槽已关闭。请在「截图范围」配置手动传图。";
+                UpdatePreview();UpdateQuipClock();
             }
             void DefaultFrequency()
             {
@@ -347,7 +379,7 @@ namespace UkagakaBangumi
             void UpdatePreview()
             {
                 if(preview==null)return;
-                bool ready=VisionUnchanged() && userFocus!=null && (userFocus.IsChecked==true)==options.QuipUserFocus && continuity!=null && (continuity.IsChecked==true)==options.QuipContinuity && options.QuipEnabled && quipEnabled.IsChecked==true && saved[quipSelection] &&
+                bool ready=!pet.AiPaused && VisionUnchanged() && userFocus!=null && (userFocus.IsChecked==true)==options.QuipUserFocus && continuity!=null && (continuity.IsChecked==true)==options.QuipContinuity && options.QuipEnabled && quipEnabled.IsChecked==true && saved[quipSelection] &&
                     providers[quipSelection]==options.QuipProvider && !HasDraft(quipSelection) &&
                     quipEffort[quipSelection]==(quipSelection==0?options.QuipDeepSeekEffort:options.QuipOpenAiEffort) &&
                     interval.Text==options.QuipIntervalSeconds.ToString() && chance.Text==options.QuipChance.ToString() &&
@@ -463,11 +495,11 @@ namespace UkagakaBangumi
             void CancelProbe()
             {
                 if(query!=null){query.Cancel();query=null;}
-                test.IsEnabled=discover.IsEnabled=true;
+                test.IsEnabled=discover.IsEnabled=!pet.AiPaused;
             }
             async void Probe(bool list)
             {
-                if(query!=null)return;
+                if(query!=null || pet.AiPaused)return;
                 var cts=query=new CancellationTokenSource();
                 try{
                     string id=providers[keySelection],name=AiModel(id);
@@ -487,7 +519,7 @@ namespace UkagakaBangumi
                 catch(OperationCanceledException){if(query==cts)status.Text="连接检查已停止或超时。";}
                 catch(AiProviderException e){if(query==cts)status.Text=e.Message;}
                 catch{if(query==cts)status.Text="无法核对模型，请检查密钥或网络。";}
-                finally{if(query==cts){query=null;test.IsEnabled=discover.IsEnabled=true;}cts.Dispose();}
+                finally{if(query==cts){query=null;test.IsEnabled=discover.IsEnabled=!pet.AiPaused;}cts.Dispose();}
             }
             void DeleteKey()
             {
@@ -517,7 +549,9 @@ namespace UkagakaBangumi
                    !Int32.TryParse(tokens.Text,out output)||output<256||output>8192)
                 {status.Text="请检查额度。次数和美元预算为 0～10000，输出上限为 256～8192。";count.BringIntoView();return;}
                 string id=providers[selection],next=letters[Math.Max(0,shortcut.SelectedIndex)];
-                var nextOptions=new AiOptions{Enabled=enabled.IsChecked==true,Provider=id,DeepSeekEffort=effort[0],OpenAiEffort=effort[1],
+                string nextShot=letters[Math.Max(0,shotShortcut.SelectedIndex)];
+                if(nextShot!="" && nextShot==next){status.Text="聊天和截图吐槽不能使用同一个快捷键。";shotShortcut.BringIntoView();return;}
+                var nextOptions=new AiOptions{SnapshotHotkey=nextShot,Enabled=enabled.IsChecked==true,Provider=id,DeepSeekEffort=effort[0],OpenAiEffort=effort[1],
                     QuipUserFocus=userFocus.IsChecked==true,QuipContinuity=continuity.IsChecked==true,QuipEnabled=quipEnabled.IsChecked==true,QuipProvider=providers[quipSelection],
                     QuipDeepSeekEffort=quipEffort[0],QuipOpenAiEffort=quipEffort[1],
                     QuipIntervalSeconds=Number(interval),QuipChance=Number(chance),QuipDailyLimit=Number(daily),
@@ -537,12 +571,12 @@ namespace UkagakaBangumi
                 try{
                     if(enabled.IsChecked==true && !HasDraft(selection) && !vault.HasKey(id))
                     {ShowKey(selection);status.Text="启用聊天前请填写 "+services[selection]+" 的 API Key。";drafts[selection].BringIntoView();return;}
-                    if(nextOptions.QuipEnabled && !HasDraft(quipSelection) && !vault.HasKey(nextOptions.QuipProvider))
+                    if((nextOptions.QuipEnabled || nextOptions.VisionMode==2) && !HasDraft(quipSelection) && !vault.HasKey(nextOptions.QuipProvider))
                     {ShowKey(quipSelection);status.Text="启用吐槽前请填写 "+services[quipSelection]+" 的 API Key。";drafts[quipSelection].BringIntoView();return;}
                 }catch{status.Text="本机密钥无法读取。请先核对设置。";return;}
                 var handle=new WindowInteropHelper(pet).Handle;
-                string old=pet._aiHotkey;
-                if(!pet.TryAiShortcut(handle,next)){status.Text="快捷键已被占用，请换一个字母。";shortcut.BringIntoView();return;}
+                string old=pet._aiHotkey,oldShot=pet._snapshotHotkey;
+                if(!pet.TryAiPair(handle,next,nextShot)){status.Text="快捷键已被占用，请换一个字母。";shortcut.BringIntoView();return;}
                 try{
                     CancelProbe();
                     for(int i=0;i<providers.Length;i++){
@@ -557,8 +591,8 @@ namespace UkagakaBangumi
                     pet.RefreshAiChat();
                     win.Close();
                 }
-                catch(InvalidOperationException ex){pet.TryAiShortcut(handle,old);status.Text=ex.Message+" 请核对两家密钥的保存状态。";}
-                catch{pet.TryAiShortcut(handle,old);status.Text="保存失败，请检查本机存储权限并重新核对密钥状态。";}
+                catch(InvalidOperationException ex){pet.TryAiPair(handle,old,oldShot);status.Text=ex.Message+" 请核对两家密钥的保存状态。";}
+                catch{pet.TryAiPair(handle,old,oldShot);status.Text="保存失败，请检查本机存储权限并重新核对密钥状态。";}
             }
         }
     }

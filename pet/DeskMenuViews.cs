@@ -53,6 +53,7 @@ namespace UkagakaBangumi
             // Windows system symbols, with an accessible name on the containing button.
             static readonly Dictionary<string,string> glyphs = new Dictionary<string,string> {
                 {"settings","\uE713"},{"back","\uE72B"},{"close","\uE711"},{"next","\uE76C"},
+                {"ai-snapshot","\uE722"},{"ai-pause","\uE769"},{"ai-resume","\uE768"},
                 {"ai-chat","\uE8F2"},{"ai-personas","\uE77B"},{"ai-settings","\uE713"},
                 {"agents","\uE8BD"},{"chat","\uE8BD"},{"appearance","\uE790"},{"companion","\uE82D"},{"notes","\uE70B"},
                 {"web","\uE774"},{"focus","\uE916"},{"schedule","\uE787"},{"mark","\uE710"},
@@ -196,6 +197,29 @@ namespace UkagakaBangumi
                 header.Children.Add(line);
             }
 
+            void AiQuickActions()
+            {
+                bool paused=pet.AiPaused;
+                var pair=new UniformGrid { Columns=2 };
+                var snap=Tile("ai-snapshot","ai-snapshot","截图吐槽",false);
+                snap.IsEnabled=!paused;
+                snap.ToolTip=paused?"AI 已暂停，恢复后可截图吐槽。":"菜单收起后立即截图发给已授权的模型，计入吐槽额度。关闭自动吐槽时也可使用。";
+                ToolTipService.SetShowOnDisabled(snap,true);
+                AutomationProperties.SetHelpText(snap,(string)snap.ToolTip);
+                pair.Children.Add(snap);
+
+                var toggle=Tile("ai-pause",paused?"ai-resume":"ai-pause",paused?"恢复 AI":"暂停 AI",paused,delegate{
+                    pet.ToggleAiPaused();
+                    if(!disposed)RenderPage("ai-pause");
+                });
+                toggle.Height=snap.Height;
+                toggle.ToolTip=paused?"AI 已暂停。恢复之前启用的 AI 功能和原有设置。":"暂停聊天和吐槽请求，保留模型、密钥和偏好。";
+                AutomationProperties.SetHelpText(toggle,(string)toggle.ToolTip);
+                AutomationProperties.SetItemStatus(toggle,paused?"AI 已暂停":"AI 未暂停");
+                pair.Children.Add(toggle);
+                body.Children.Add(pair);
+            }
+
             void HomePage()
             {
                 HomeHeader(false);
@@ -212,7 +236,8 @@ namespace UkagakaBangumi
                     primary.Children.Add(Tile("appearance","appearance",AppearanceMenuLabel,true));
                 }
                 body.Children.Add(primary);
-                Row("ai-chat","和她聊聊","AI 聊天",true).Height=34;
+                AiQuickActions();
+                Row("ai-chat","和她聊聊",pet.AiPaused?"AI 已暂停":"AI 聊天",true).Height=34;
                 var shortcuts = new UniformGrid { Columns = 3, Margin = new Thickness(0,4,0,1) };
                 foreach (string k in Pins)
                 {

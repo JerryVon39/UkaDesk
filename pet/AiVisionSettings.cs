@@ -50,13 +50,13 @@ namespace UkagakaBangumi
                 categories=Lines(quips,"categories","自定义应用类别");categories.Text=options.QuipCategories;
                 vision=Card(body);
                 AiText(vision,"截图范围","vision-title",15,true);
-                visionMode=AppearanceOptions("图像模式","ai-vision-mode",new[]{"关闭截图 · 仅文字","仅手动预览 · 不上传","随吐槽定时传图 · 发送至所选服务商"},options.VisionMode);
+                visionMode=AppearanceOptions("图像模式","ai-vision-mode",new[]{"关闭截图 · 仅文字","仅手动预览 · 不上传","允许截图吐槽 · 手动或自动"},options.VisionMode);
                 vision.Children.Add(visionMode);
                 AiText(vision,"取图位置",null,13,true);
                 surface=AppearanceOptions("取图位置","ai-vision-surface",new[]{"仅前台窗口内部","前台所在显示器 · 当前可见整屏"},options.VisionDisplay?1:0);
                 vision.Children.Add(surface);
                 allApps=pet.CompanionOption(vision,"不限应用（仍排除已知敏感程序与禁用规则）","ai-vision-any",options.VisionAnyApp,delegate{});
-                AiText(vision,"取消不限应用后，每行填写一个允许的程序名，例如 notepad.exe。名单外只用文字。应用规则设为 0 时两种模式都不请求。",null,12);
+                AiText(vision,"取消不限应用后，每行填写一个允许的程序名，例如 notepad.exe。名单外自动吐槽仅用文字，手动截图不发送。应用规则设为 0 时两种模式都不请求。",null,12);
                 allowed=Lines(vision,"vision-apps","允许截图的应用");allowed.Text=options.VisionApps;
                 AiText(vision,"从所选画面的四边裁剪（%）",null,13,true);
                 var cols=new UniformGrid{Columns=4};
@@ -65,7 +65,7 @@ namespace UkagakaBangumi
                 left=Input(cols,"左侧","crop-left",options.CropLeft.ToString());
                 right=Input(cols,"右侧","crop-right",options.CropRight.ToString());
                 vision.Children.Add(cols);
-                AiText(vision,"定时传图会按吐槽频率发送图片，不会逐张确认。整屏包含其他窗口、通知、私信、账号、密钥和代码，无法识别浏览器隐私页。请检查接收方和画面范围。图像最长边 768 像素。仅在本机对比相邻画面的粗略变化，向模型附加简短的变化提示，不保存历史图片。",null,12);
+                AiText(vision,"选择「允许截图吐槽」后可直接手动传图。只有同时勾选「自动吐槽」才会定时发送。均按 API 用量计费，不逐张确认。整屏包含其他窗口、通知、私信、账号、密钥和代码，无法识别浏览器隐私页。请检查接收方和画面范围。图像最长边 768 像素。仅在本机对比相邻画面的粗略变化，向模型附加简短的变化提示，不保存历史图片。",null,12);
                 allowUpload=pet.CompanionOption(vision,"","ai-confirm-images",options.VisionMode==2,delegate{});
                 var row=new WrapPanel();
                 inspect=pet.UtilityButton(row,"6 秒后本机预览","ai-local-preview",LocalPreview);
@@ -99,8 +99,8 @@ namespace UkagakaBangumi
                 allowUpload.Visibility=upload?Visibility.Visible:Visibility.Collapsed;
                 allowed.IsEnabled=allApps.IsChecked!=true;
                 string scope=surface.SelectedIndex==1?"所在屏幕":"窗口画面";
-                allowUpload.Content="我同意将"+(allApps.IsChecked==true?"不限应用的":"指定应用的")+scope+"定时发给 "+services[quipSelection]+" 并计费";
-                inspect.IsEnabled=visionMode.SelectedIndex>0 && inspectCancel==null;
+                allowUpload.Content="我同意将"+(allApps.IsChecked==true?"不限应用的":"指定应用的")+scope+"发给 "+services[quipSelection]+" 并计费";
+                inspect.IsEnabled=!pet.AiPaused && visionMode.SelectedIndex>0 && inspectCancel==null;
                 visionInfo.Text=visionMode.SelectedIndex==0?"已关闭截图。":
                     "本机预览不会上传。点击后请切到允许的窗口，预览图将在 30 秒后关闭。";
                 UpdatePreview();
@@ -161,7 +161,7 @@ namespace UkagakaBangumi
             }
             async void LocalPreview()
             {
-                if(inspectCancel!=null || visionMode.SelectedIndex<1 || closed)return;
+                if(pet.AiPaused || inspectCancel!=null || visionMode.SelectedIndex<1 || closed)return;
                 if(viewer!=null)viewer.Close();
                 var o=new AiOptions{QuipEnabled=true,QuipProvider=providers[quipSelection],QuipRules=ListText(rules),QuipQuiet=quiet.Text.Trim()};
                 CopyVisionOptions(o);
@@ -176,13 +176,13 @@ namespace UkagakaBangumi
                         visionInfo.Text=i+" 秒后仅在本机预览。请切到允许的应用。";
                         await Task.Delay(1000,source.Token);
                     }
-                    if(closed || DateTime.UtcNow>until.AddSeconds(3) || !VisionUnchangedDraft(o))return;
+                    if(pet.AiPaused || closed || DateTime.UtcNow>until.AddSeconds(3) || !VisionUnchangedDraft(o))return;
                     var exe=AiActivity.Foreground();string cat;int seconds;
                     if(!AiWindowCapture.Allowed(exe,o.VisionApps,o.VisionAnyApp) || !new AiActivity().Tick(o,exe,DateTime.Now,true,true,out cat,out seconds)){
                         visionInfo.Text="未截图。请检查允许列表、应用规则、静默时段和当前前台。";return;
                     }
                     using(var image=await AiWindowCapture.CaptureAsync(exe,o.VisionApps,o.CropTop,o.CropBottom,o.CropLeft,o.CropRight,source.Token,o.VisionDisplay,o.VisionAnyApp)){
-                        if(closed||!image.Current()||!VisionUnchangedDraft(o))return;
+                        if(pet.AiPaused||closed||!image.Current()||!VisionUnchangedDraft(o))return;
                         var bitmap=new BitmapImage();
                         using(var stream=new MemoryStream(image.Jpeg,false)){
                             bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();
@@ -202,7 +202,7 @@ namespace UkagakaBangumi
                 }catch(OperationCanceledException){visionInfo.Text="预览已取消。";}
                 catch(InvalidOperationException e){visionInfo.Text="未生成预览。"+e.Message;}
                 catch{visionInfo.Text="窗口无法安全捕获，请换一个应用。";}
-                finally{source.Dispose();inspectCancel=null;inspect.IsEnabled=visionMode.SelectedIndex>0;pet._localVisionBusy=viewer!=null;}
+                finally{source.Dispose();inspectCancel=null;inspect.IsEnabled=!pet.AiPaused && visionMode.SelectedIndex>0;pet._localVisionBusy=viewer!=null;}
             }
             bool VisionUnchangedDraft(AiOptions o)
             {

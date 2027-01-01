@@ -36,6 +36,9 @@ namespace UkagakaBangumi
             var anchor = System.Windows.Forms.Cursor.Position;
             try
             {
+                // Opening the menu activates its HWND. Remember the user's
+                // application before that happens; no image is taken here.
+                RememberQuipTarget();
                 var menu = new DeskMenu(this, tray, anchor);
                 _deskMenu = menu;
                 menu.Closed += delegate { if (_deskMenu == menu) _deskMenu = null; };
@@ -71,6 +74,7 @@ namespace UkagakaBangumi
                 case "quit": BeginQuit(); break;
                 case "chat": ChatWithTiara(); break;
                 case "ai-chat": OpenAiChat();break;
+                case "ai-snapshot": RequestSnapshotQuip();break;
                 case "ai-settings": OpenAiSettings();break;
                 case "ai-personas": OpenAiPersonas();break;
                 case "head": NadeSay(); break;
@@ -301,7 +305,9 @@ namespace UkagakaBangumi
                     RenderPage(key);
                     return;
                 }
-                Close();
+                // Restoring focus may synchronously deactivate and close this window.
+                if (key == "ai-snapshot") pet.RestoreQuipTarget();
+                if (!disposed) Close();
                 pet.ExecuteDeskCommand(key);
             }
 
