@@ -91,6 +91,29 @@ namespace UkagakaBangumi
             for(int i=1;i<text.Length;i++)grams.Add(text.Substring(i-1,2));
             return grams;
         }
+        // The immediately preceding line gets an extra test for reordered
+        // short phrases. Count only disjoint pairs in both strings, so a
+        // single greeting or an overlapping character sequence is insufficient.
+        static bool SameFragments(string key,string previous,HashSet<string> common)
+        {
+            int shortest=Math.Min(key.Length,previous.Length);
+            if(common.Count<3 || common.Count*6<shortest)return false;
+            var used=new bool[previous.Length];
+            int matched=0;
+            for(int i=0;i+1<key.Length;i++){
+                string pair=key.Substring(i,2);
+                if(!common.Remove(pair))continue;
+                for(int j=previous.IndexOf(pair,StringComparison.Ordinal);j>=0;
+                    j=previous.IndexOf(pair,j+1,StringComparison.Ordinal)){
+                    if(used[j] || used[j+1])continue;
+                    used[j]=used[j+1]=true;
+                    matched++;i++;
+                    if(matched>=3 && matched*6>=shortest)return true;
+                    break;
+                }
+            }
+            return false;
+        }
         static bool Repeated(string line,IList<string> recent)
         {
             string key=Fingerprint(line);
@@ -112,6 +135,7 @@ namespace UkagakaBangumi
                 int total=seen.Count+grams.Count;
                 seen.IntersectWith(grams);
                 if(seen.Count*4>=total)return true;
+                if(previous==recent[recent.Count-1] && SameFragments(key,other,seen))return true;
             }
             return false;
         }

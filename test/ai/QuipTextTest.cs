@@ -80,6 +80,9 @@ static class QuipTextTest
             Check(!Allowed("那我替你把晚风留在窗边，然后再端一杯茶回来。",line),"repeated middle");
             Check(!Allowed("我给你留着位置。要一起看月亮吗？","给你留着空位，要一起看月亮呀。"),"similar motif");
             Check(Allowed("风悄悄地溜进来了，借它一张票根吧。",line),"fresh quip");
+            Check(!Allowed("陪你坐一会儿，就当是顺路的。","顺路搁杯茶，陪你待会儿再走。"),"adjacent reordered fragments");
+            Check(Allowed("陪你说说话，等远方的雨停。","顺路搁杯茶，陪你待会儿再走。"),"one shared phrase is fine");
+            Check(Allowed("纸飞机飞过屋檐，等到日出。","午休时折的纸飞机，借风旅行。"),"overlapping pairs are not separate motifs");
             Console.WriteLine("PASS "+checks+" quip text checks");return 0;
         }catch(Exception ex){Console.WriteLine("FAIL "+ex.Message);return 1;}
     }
