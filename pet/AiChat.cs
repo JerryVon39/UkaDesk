@@ -17,7 +17,7 @@ namespace UkagakaBangumi
     {
         ChatView _aiChat;
         bool _showingAiLine, _aiLine, _localAiFallback;
-        void OpenAiChat()
+        internal void OpenAiChat()
         {
             if(_closing || _selfTest)return;
             if(_aiChat!=null){BringUtilityForward(_aiChat.Window);_aiChat.Focus();return;}
@@ -69,7 +69,7 @@ namespace UkagakaBangumi
             readonly Button send,stop,again,clear;
             CancellationTokenSource active;
             int revision;
-            string currentKey;
+            string currentKey, lastUsage;
             bool closed;
 
             internal ChatView(PetWindow owner)
@@ -155,7 +155,7 @@ namespace UkagakaBangumi
                     var o=pet.AiVault.Load();
                     string key=Identity(o);
                     if(currentKey!=null && key!=currentKey){
-                        Interrupt();session.History.Clear();input.Clear();
+                        Interrupt();session.History.Clear();input.Clear();lastUsage=null;
                     }
                     currentKey=key;
                     string persona=pet.AiPersonaName();
@@ -167,14 +167,14 @@ namespace UkagakaBangumi
                     if(active==null){
                         Render();
                         info.Text=!o.Enabled?"打开「设置」启用 AI。仍可用右键菜单的「说句话」。":
-                            !pet.AiVault.HasKey(o.Provider)?"请先在设置中填写所选服务的密钥。":"Enter 发送   ·   Shift + Enter 换行   ·   关闭即清空";
+                            !pet.AiVault.HasKey(o.Provider)?"请先在设置中填写所选服务的密钥。":lastUsage??"Enter 发送   ·   Shift + Enter 换行   ·   关闭即清空";
                     }
                 }catch{info.Text="本机 AI 配置不可用。请核对设置。";}
                 UpdateActions();
             }
             internal void Clear()
             {
-                Interrupt();session.History.Clear();input.Clear();
+                Interrupt();session.History.Clear();input.Clear();lastUsage=null;
                 if(pet._aiLine)pet.DismissBubble();
                 Refresh();Focus();
             }
@@ -241,10 +241,12 @@ namespace UkagakaBangumi
                 }catch(InvalidOperationException err){info.Text=err.Message;return;}
                 catch{info.Text="无法读取设置、人格卡或用量。未发送。";return;}
 
+                lastUsage=null;
                 var cts=active=new CancellationTokenSource();
                 int operation=++revision,role=pet._roleRevision;
                 string owner=currentKey;
                 bool invoked=false;AiReply reply=null;
+                var elapsed=System.Diagnostics.Stopwatch.StartNew();
                 var buffer=new StringBuilder();
                 var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
                 Action<string> delta=piece=>{if(!cts.IsCancellationRequested)lock(buffer)buffer.Append(piece);};
@@ -282,9 +284,12 @@ namespace UkagakaBangumi
                     Render();
                     bool shown=false;
                     try{shown=pet.SayAi(text,mood);}catch{ /* The transcript is the fallback for an unavailable surface. */ }
-                    info.Text=(shown?"":"本次仅在聊天窗口显示。")+(reply.HasUsage?
-                        (reply.InputTokens+reply.OutputTokens)+" Token   ·   约 "+AiPrice(AiStorage.Estimate(o.Provider,reply.InputTokens,reply.OutputTokens,reply.CachedTokens)):
-                        "未返回用量，按预留额度估计。");
+                    string breakdown="输入 "+reply.InputTokens+
+                        (reply.CachedTokens>0?"（含缓存 "+reply.CachedTokens+"）":"")+" / 输出 "+reply.OutputTokens;
+                    lastUsage=(shown?"":"仅聊天窗口显示。")+(reply.HasUsage?
+                        breakdown+" Token  ·  约 "+AiPrice(AiStorage.Estimate(o.Provider,reply.InputTokens,reply.OutputTokens,reply.CachedTokens)):
+                        "未返回用量，保留预估额度。")+"  ·  "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" 秒";
+                    info.Text=lastUsage;
                 }
                 catch(OperationCanceledException){
                     if(valid())Failure(question,retry,"已停止，未保存未完成的回复。",false);
@@ -297,7 +302,7 @@ namespace UkagakaBangumi
                         if(!invoked)pet.AiVault.Release(ticket);
                         else if(reply!=null && reply.HasUsage)pet.AiVault.Finish(ticket,reply.InputTokens,reply.OutputTokens,reply.CachedTokens);
                         else pet.AiVault.Finish(ticket,-1,-1,0);
-                    }catch{if(valid())info.Text="用量核对失败，保留预估额度。";}
+                    }catch{if(valid())info.Text=lastUsage="用量核对失败，保留预估额度。";}
                     if(!closed && revision==operation){active=null;UpdateActions();if(Window.IsActive)Focus();}
                     cts.Dispose();
                     if(pet._refreshAiUsage!=null)pet._refreshAiUsage();

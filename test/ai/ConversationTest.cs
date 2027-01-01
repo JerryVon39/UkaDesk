@@ -8,6 +8,9 @@ static class ConversationTest
     static int Main()
     {
         try{
+            string prompt=AiConversation.Prompt("人物片段");
+            Check(prompt.Contains("回复长度") && !prompt.Contains("一到三句") && prompt.EndsWith("人物片段"),"card controls reply length");
+            Check(prompt.Contains("不能查看屏幕") && prompt.Contains("别照搬") && prompt.Contains("打趣"),"chat remains bounded and examples are not history");
             var c=new AiConversation();
             var v=c.Request("first",false);
             Check(v.Count==1 && v[0].Role=="user" && c.Last==null,"pending messages stay out of history");

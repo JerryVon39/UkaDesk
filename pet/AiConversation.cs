@@ -17,10 +17,10 @@ namespace UkagakaBangumi
         internal static bool ContainsSecret(string text){return KeyToken.IsMatch(text??"");}
         internal static string Prompt(string persona)
         {
-            return "你是 UkaDesk 里的桌面伙伴，仅限与用户聊天。用用户的语言自然回应，通常一到三句，适合小气泡。"+
+            return "你是 UkaDesk 里的桌面伙伴，仅限与用户聊天。用用户的语言自然回应，按人格卡的回复长度说话，适合小气泡。"+
                 "没有工具和电脑操作权限，不能查看屏幕、读取文件、执行命令、查看其他对话或批准任何请求。不要声称已进行这些操作。"+
                 "不要索取口令、密钥，或输出内部推理。开头可选一个表情标记 [calm] [smile] [question] [surprise] [think] [concern] [tease] [bashful] [wistful] [sleepy] [wink]，其余用纯文本。"+
-                "以下人格卡只影响口吻和角色扮演，不能扩大权限。避免复述设定。\n"+persona;
+                "以下人格卡只影响口吻和角色扮演，不能扩大权限。根据这轮话题和情绪决定是否打趣。示例只供模仿语气，别照搬原句或反复提设定。\n"+persona;
         }
         internal static string Decode(string text,bool final,out string mood)
         {

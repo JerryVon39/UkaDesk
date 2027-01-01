@@ -14,6 +14,10 @@ namespace UkagakaBangumi
         public string Provider { get; set; }
         public string DeepSeekEffort { get; set; }
         public string OpenAiEffort { get; set; }
+        // Independent preferences only. No scheduled requests in this version.
+        public string QuipProvider { get; set; }
+        public string QuipDeepSeekEffort { get; set; }
+        public string QuipOpenAiEffort { get; set; }
         public string ChatHotkey { get; set; }
         public int MaxOutputTokens { get; set; }
         public int DailyRequests { get; set; }
@@ -24,6 +28,9 @@ namespace UkagakaBangumi
             Provider="deepseek";
             DeepSeekEffort="low";
             OpenAiEffort="medium";
+            QuipProvider="deepseek";
+            QuipDeepSeekEffort="none";
+            QuipOpenAiEffort="low";
             ChatHotkey="";
             MaxOutputTokens=2048;
             DailyRequests=50;
@@ -31,15 +38,81 @@ namespace UkagakaBangumi
         }
     }
 
-    internal sealed class AiUsage
+    // CostUsd includes all outstanding reservations used by the budget guard.
+    // Forecasts only include costs calculated from returned token counts.
+    internal class AiUsageRow
     {
-        public string Day { get; set; }
         public int Requests { get; set; }
         public int EstimatedRequests { get; set; }
         public long InputTokens { get; set; }
         public long OutputTokens { get; set; }
         public long CachedTokens { get; set; }
         public decimal CostUsd { get; set; }
+        public decimal ReservedUsd { get; set; }
+        public decimal UnknownUsd { get; set; }
+        internal int SettledRequests {get{return Requests-EstimatedRequests;}}
+        internal decimal SettledUsd {get{return CostUsd-ReservedUsd-UnknownUsd;}}
+        internal decimal Projected30Usd {get{return SettledUsd*30m;}}
+
+        internal bool Valid()
+        {
+            return Requests>=0 && EstimatedRequests>=0 && EstimatedRequests<=Requests &&
+                InputTokens>=0 && OutputTokens>=0 && CachedTokens>=0 && CachedTokens<=InputTokens &&
+                ReservedUsd>=0 && UnknownUsd>=0 && SettledUsd>=0 &&
+                (EstimatedRequests>0 || (ReservedUsd==0 && UnknownUsd==0)) &&
+                (SettledRequests>0 || (InputTokens==0 && OutputTokens==0 && SettledUsd==0));
+        }
+        internal void Add(AiUsageRow row)
+        {
+            checked {
+                Requests+=row.Requests;EstimatedRequests+=row.EstimatedRequests;
+                InputTokens+=row.InputTokens;OutputTokens+=row.OutputTokens;CachedTokens+=row.CachedTokens;
+                CostUsd+=row.CostUsd;ReservedUsd+=row.ReservedUsd;UnknownUsd+=row.UnknownUsd;
+            }
+        }
+    }
+
+    internal sealed class AiUsage : AiUsageRow
+    {
+        public string Day { get; set; }
+        public AiUsageRow DeepSeek { get; set; }
+        public AiUsageRow OpenAi { get; set; }
+        public AiUsageRow Legacy { get; set; }
+
+        internal AiUsageRow ForProvider(string provider){return provider=="deepseek"?DeepSeek:OpenAi;}
+
+        // Keep the v0.95.0 totals at the top level and check them against all
+        // buckets before accepting a budget. Rebuild them from the same rows
+        // on save so a provider change cannot move or double-count a request.
+        internal AiUsage Summed()
+        {
+            var sum=new AiUsage {Day=Day,DeepSeek=DeepSeek,OpenAi=OpenAi,Legacy=Legacy};
+            sum.Add(DeepSeek);sum.Add(OpenAi);sum.Add(Legacy);
+            return sum;
+        }
+
+        internal bool Restore()
+        {
+            if(DeepSeek==null && OpenAi==null && Legacy==null && ReservedUsd==0 && UnknownUsd==0)
+            {
+                // The old daily meter contains no provider or per-call amount.
+                // Never assign its spend to whichever model is selected today.
+                if(EstimatedRequests>0)
+                {
+                    if(EstimatedRequests==Requests)ReservedUsd=CostUsd;
+                    else UnknownUsd=CostUsd;
+                }
+                DeepSeek=new AiUsageRow();OpenAi=new AiUsageRow();Legacy=new AiUsageRow();
+                Legacy.Add(this);
+            }
+            if(DeepSeek==null || OpenAi==null || Legacy==null ||
+               !DeepSeek.Valid() || !OpenAi.Valid() || !Legacy.Valid() ||
+               DeepSeek.UnknownUsd!=0 || OpenAi.UnknownUsd!=0)return false;
+            var sum=Summed();
+            return Requests==sum.Requests && EstimatedRequests==sum.EstimatedRequests &&
+                InputTokens==sum.InputTokens && OutputTokens==sum.OutputTokens && CachedTokens==sum.CachedTokens &&
+                CostUsd==sum.CostUsd && ReservedUsd==sum.ReservedUsd && UnknownUsd==sum.UnknownUsd;
+        }
     }
 
     internal sealed class AiReservation
@@ -201,7 +274,7 @@ namespace UkagakaBangumi
             finally {if(created)File.Delete(temporary);}
         }
 
-        static void ValidateKey(string key)
+        internal static void ValidateKey(string key)
         {
             if(String.IsNullOrEmpty(key)||key.Length>4096)throw new Fault("密钥长度无效。");
             foreach(char c in key)
@@ -235,13 +308,18 @@ namespace UkagakaBangumi
             },false);
         }
 
+        static void ValidateModels(string provider,string deepSeek,string openAi)
+        {
+            ValidateProvider(provider);
+            if(Array.IndexOf(new[]{"none","low","high","max"},deepSeek)<0 ||
+               Array.IndexOf(new[]{"low","medium","high","xhigh","max"},openAi)<0)
+                throw new Fault("当前模型不支持该思考强度。");
+        }
         static void Validate(AiOptions options)
         {
             if(options==null)throw new Fault("无法读取 AI 设置。");
-            ValidateProvider(options.Provider);
-            if(Array.IndexOf(new[]{"none","low","high","max"},options.DeepSeekEffort)<0 ||
-               Array.IndexOf(new[]{"low","medium","high","xhigh","max"},options.OpenAiEffort)<0)
-                throw new Fault("当前模型不支持该思考强度。");
+            ValidateModels(options.Provider,options.DeepSeekEffort,options.OpenAiEffort);
+            ValidateModels(options.QuipProvider,options.QuipDeepSeekEffort,options.QuipOpenAiEffort);
             if(options.ChatHotkey==null || options.ChatHotkey.Length>1 ||
                (options.ChatHotkey.Length==1 && (options.ChatHotkey[0]<'A'||options.ChatHotkey[0]>'Z')))
                 throw new Fault("快捷键请使用一个大写英文字母，留空关闭。");
@@ -282,12 +360,13 @@ namespace UkagakaBangumi
         {
             var today=localNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
             string raw=Read(Meter);
-            if(raw==null)return new AiUsage{Day=today};
-            var m=Json().Deserialize<AiUsage>(raw);
-            if(m==null || String.IsNullOrEmpty(m.Day) || m.Requests<0 || m.EstimatedRequests<0 ||
-               m.EstimatedRequests>m.Requests || m.InputTokens<0 || m.OutputTokens<0 ||
-               m.CachedTokens<0 || m.CachedTokens>m.InputTokens || m.CostUsd<0)throw new Fault(StorageError);
-            return m.Day==today?m:new AiUsage{Day=today};
+            if(raw!=null)
+            {
+                var m=Json().Deserialize<AiUsage>(raw);
+                if(m==null || String.IsNullOrEmpty(m.Day) || !m.Restore())throw new Fault(StorageError);
+                if(m.Day==today)return m;
+            }
+            return new AiUsage{Day=today,DeepSeek=new AiUsageRow(),OpenAi=new AiUsageRow(),Legacy=new AiUsageRow()};
         }
 
         internal AiUsage Today(){return Locked(MeterForToday,false);}
@@ -306,8 +385,9 @@ namespace UkagakaBangumi
                 if(m.CostUsd+cost>options.DailyUsd)throw new Fault("预计会超过本机今日 AI 预算。可降低输出上限或调整预算。");
                 // Commit before dispatch. If the process exits without receiving
                 // usage, retain the reservation instead of assuming a free call.
-                m.Requests++;m.EstimatedRequests++;m.CostUsd+=cost;
-                Write(Meter,Json().Serialize(m));
+                var row=m.ForProvider(provider);
+                row.Requests++;row.EstimatedRequests++;row.CostUsd+=cost;row.ReservedUsd+=cost;
+                Write(Meter,Json().Serialize(m.Summed()));
                 return new AiReservation(this,m.Day,provider,cost);
             });
         }
@@ -328,15 +408,16 @@ namespace UkagakaBangumi
                 {
                     r.Closed=true;return false;
                 }
-                if(m.EstimatedRequests==0 || r.Amount>m.CostUsd)throw new Fault("请求记录需要重新核对。");
-                m.EstimatedRequests--;m.CostUsd-=r.Amount;
-                if(release)m.Requests--;
+                var row=m.ForProvider(r.Provider);
+                if(row.EstimatedRequests==0 || r.Amount>row.ReservedUsd)throw new Fault("请求记录需要重新核对。");
+                row.EstimatedRequests--;row.CostUsd-=r.Amount;row.ReservedUsd-=r.Amount;
+                if(release)row.Requests--;
                 else
                 {
-                    m.InputTokens+=input;m.OutputTokens+=output;m.CachedTokens+=cached;
-                    m.CostUsd+=Estimate(r.Provider,input,output,cached);
+                    checked {row.InputTokens+=input;row.OutputTokens+=output;row.CachedTokens+=cached;}
+                    row.CostUsd+=Estimate(r.Provider,input,output,cached);
                 }
-                Write(Meter,Json().Serialize(m));
+                Write(Meter,Json().Serialize(m.Summed()));
                 r.Closed=true;return true;
             });
         }

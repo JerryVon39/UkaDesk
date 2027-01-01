@@ -113,6 +113,10 @@ namespace UkagakaBangumi
             catch (Exception ex) { PetWindow.Log("single instance check failed: " + ex.Message); first = true; }
             if (!first)
             {
+                if (Array.IndexOf(args,"--open-chat") >= 0) {
+                    try { using(var open=EventWaitHandle.OpenExisting(instance+".chat")) open.Set(); }
+                    catch(WaitHandleCannotBeOpenedException) { }
+                }
                 if (Array.IndexOf(args,"--try-shiori") >= 0) {
                     try { using(var open=EventWaitHandle.OpenExisting(instance+".originalPreview")) open.Set(); }
                     catch(WaitHandleCannotBeOpenedException) { }
@@ -128,6 +132,7 @@ namespace UkagakaBangumi
             using (mtx)
             using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, instance + ".quit"))
             using (var originalPreview=new EventWaitHandle(false,EventResetMode.AutoReset,instance+".originalPreview"))
+            using (var chatSignal=new EventWaitHandle(false,EventResetMode.AutoReset,instance+".chat"))
             using (var previewSignal = new EventWaitHandle(false, EventResetMode.AutoReset, instance + ".preview"))
             {
                 var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
@@ -143,12 +148,18 @@ namespace UkagakaBangumi
                 var originalWait=ThreadPool.RegisterWaitForSingleObject(originalPreview,delegate{
                     w.Dispatcher.BeginInvoke(new Action(w.OpenOriginalGallery));
                 },null,Timeout.Infinite,false);
+                // Explicit local shortcut. Only open the input UI, never submit data.
+                var chatWait=ThreadPool.RegisterWaitForSingleObject(chatSignal,delegate{
+                    w.Dispatcher.BeginInvoke(new Action(w.OpenAiChat));
+                },null,Timeout.Infinite,false);
+                if(Array.IndexOf(args,"--open-chat")>=0)
+                    w.Loaded+=delegate{w.Dispatcher.BeginInvoke(new Action(w.OpenAiChat));};
                 if(Array.IndexOf(args,"--try-shiori")>=0)
                     w.Loaded+=delegate{w.Dispatcher.BeginInvoke(new Action(w.OpenOriginalGallery));};
                 if (Array.IndexOf(args,"--try-live2d") >= 0)
                     w.Loaded += delegate { w.Dispatcher.BeginInvoke(new Action(w.OpenLocalGallery)); };
                 try { app.Run(w); }
-                finally { wait.Unregister(null); openWait.Unregister(null);originalWait.Unregister(null); }
+                finally { wait.Unregister(null); openWait.Unregister(null);originalWait.Unregister(null);chatWait.Unregister(null); }
             }
         }
     }

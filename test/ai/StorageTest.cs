@@ -4,6 +4,8 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Security.Cryptography;
+using System.Web.Script.Serialization;
 using UkagakaBangumi;
 
 static class StorageTest
@@ -30,6 +32,73 @@ static class StorageTest
         }
         throw new Exception("Expected refusal: "+label);
     }
+    // Only write a synthetic old-format fixture to the isolated QA profile.
+    static void Fixture(string dir,string purpose,object value)
+    {
+        if(!dir.StartsWith(Path.Combine(scratch,"isolated-ai")+"\\",StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Expected an isolated profile");
+        var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(value));
+        var entropy=Encoding.UTF8.GetBytes("UkaDesk/AI/v1/"+Path.GetFileName(dir)+"/"+purpose);
+        File.WriteAllBytes(Path.Combine(dir,purpose+".bin"),ProtectedData.Protect(bytes,entropy,DataProtectionScope.CurrentUser));
+    }
+    static void Compatibility(string dir,AiStorage a)
+    {
+        Fixture(dir,"options",new { Enabled=true,Provider="openai",DeepSeekEffort="high",OpenAiEffort="xhigh",
+            ChatHotkey="B",MaxOutputTokens=512,DailyRequests=5,DailyUsd=0.50m });
+        var opt=a.Load();
+        Check(opt.Enabled && opt.Provider=="openai" && opt.DeepSeekEffort=="high" && opt.OpenAiEffort=="xhigh" &&
+            opt.ChatHotkey=="B" && opt.MaxOutputTokens==512 && opt.DailyRequests==5 && opt.DailyUsd==0.50m &&
+            opt.QuipProvider=="deepseek" && opt.QuipDeepSeekEffort=="none" && opt.QuipOpenAiEffort=="low",
+            "legacy preferences and safe independent quip defaults");
+        string date=day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        Fixture(dir,"usage",new {Day=date,Requests=2,EstimatedRequests=0,InputTokens=470,OutputTokens=65,
+            CachedTokens=40,CostUsd=0.0061m});
+        string file=Path.Combine(dir,"usage.bin");
+        byte[] old=File.ReadAllBytes(file);
+        var m=a.Today();
+        Check(m.Requests==2 && m.Legacy.SettledRequests==2 && m.Legacy.InputTokens==470 && m.Legacy.OutputTokens==65 &&
+            m.Legacy.CachedTokens==40 && m.CostUsd==0.0061m && m.Projected30Usd==0.183m &&
+            m.DeepSeek.Requests==0 && m.OpenAi.Requests==0,"old reported usage retained without guessing the model");
+        Check(File.ReadAllBytes(file).SequenceEqual(old),"loading an old meter does not rewrite it");
+        var first=a.Reserve("openai",500,200);
+        opt.Provider="deepseek";a.Save(opt);
+        var second=a.Reserve("deepseek",800,50);
+        a.Finish(first,300,25,10);
+        m=New().Today();
+        decimal gpt=AiStorage.Estimate("openai",300,25,10);
+        Check(m.OpenAi.SettledRequests==1 && m.OpenAi.CachedTokens==10 && m.OpenAi.CostUsd==gpt &&
+            m.DeepSeek.SettledRequests==0 && m.DeepSeek.EstimatedRequests==1 && m.DeepSeek.ReservedUsd==second.Amount &&
+            m.Legacy.SettledRequests==2 && m.SettledRequests==3,"settlement stays with originating provider after change");
+        Check(m.ReservedUsd==second.Amount && m.SettledUsd==0.0061m+gpt && m.Projected30Usd==(0.0061m+gpt)*30m &&
+            m.DeepSeek.Projected30Usd==0 && m.OpenAi.Projected30Usd==gpt*30m,"forecast excludes outstanding reservations");
+        a.Finish(second,365,29,100);m=New().Today();
+        Check(m.Requests==4 && m.SettledRequests==4 && m.EstimatedRequests==0 && m.ReservedUsd==0 &&
+            m.CostUsd==0.0061m+gpt+AiStorage.Estimate("deepseek",365,29,100) && m.DeepSeek.InputTokens==365 &&
+            m.InputTokens==1135 && m.OutputTokens==119 && m.CachedTokens==150,"combined totals include both models and legacy");
+        var last=a.Reserve("deepseek",250,65);
+        Reject(()=>a.Reserve("deepseek",1,1),"daily quota includes both models and old usage");
+        a.Release(last);
+        Check(a.Today().DeepSeek.Requests==1 && a.Today().OpenAi.Requests==1 && a.Today().Legacy.Requests==2,
+            "release refunds only the selected bucket");
+        Fixture(dir,"usage",new {Day=date,Requests=3,EstimatedRequests=1,InputTokens=400,OutputTokens=60,
+            CachedTokens=0,CostUsd=0.4999m});
+        m=a.Today();
+        Check(m.Legacy.UnknownUsd==0.4999m && m.UnknownUsd==m.CostUsd && m.SettledUsd==0 && m.ReservedUsd==0 &&
+            m.Projected30Usd==0 && m.EstimatedRequests==1,"mixed legacy spend remains visible and excluded from projection");
+        Reject(()=>a.Reserve("deepseek",800,30),"mixed legacy spend still counts toward budget");
+        var tiny=a.Reserve("deepseek",1,1);
+        a.Finish(tiny,1,1,0);m=a.Today();
+        Check(m.UnknownUsd==0.4999m && m.Projected30Usd==AiStorage.Estimate("deepseek",1,1,0)*30m &&
+            m.Legacy.SettledRequests==2 && m.DeepSeek.SettledRequests==1,"new projection never includes unpriced old calls");
+        Fixture(dir,"usage",new {Day=date,Requests=2,EstimatedRequests=2,InputTokens=0,OutputTokens=0,
+            CachedTokens=0,CostUsd=0.235m});
+        m=a.Today();
+        Check(m.Legacy.ReservedUsd==m.CostUsd && m.ReservedUsd==0.235m && m.UnknownUsd==0 && m.Projected30Usd==0,
+            "legacy reservations never counted as reported spend");
+        m.Legacy.Requests++;
+        Fixture(dir,"usage",m);
+        Reject(()=>a.Reserve("deepseek",1,1),"inconsistent breakdown blocks further requests");
+    }
     static void Test()
     {
         Environment.SetEnvironmentVariable("QA_OUT","not-absolute");
@@ -41,6 +110,8 @@ static class StorageTest
         Check(!options.Enabled && options.Provider=="deepseek" && options.DeepSeekEffort=="low" &&
             options.OpenAiEffort=="medium" && options.ChatHotkey=="" && options.MaxOutputTokens==2048 &&
             options.DailyRequests==50 && options.DailyUsd==1m,"safe defaults");
+        Check(options.QuipProvider=="deepseek" && options.QuipDeepSeekEffort=="none" && options.QuipOpenAiEffort=="low",
+            "separate quip choices default to non-thinking Flash");
         Check(!a.HasKey("deepseek") && a.GetKey("deepseek")==null,"starts empty");
         Check(a.Today().Requests==0 && !Directory.Exists(Path.Combine(scratch,"isolated-ai")),"read-only first boot leaves the vault absent");
         Reject(()=>a.SetKey("../other",Secret),"invalid provider");
@@ -76,11 +147,18 @@ static class StorageTest
         options.Enabled=true;
         options.DeepSeekEffort="medium";Reject(()=>a.Save(options),"unsupported per-provider effort");
         options.DeepSeekEffort="none";options.OpenAiEffort="xhigh";options.ChatHotkey="K";
+        options.QuipProvider="other";Reject(()=>a.Save(options),"unsupported quip service");
+        options.QuipProvider="openai";options.QuipDeepSeekEffort="medium";Reject(()=>a.Save(options),"invalid Flash quip effort");
+        options.QuipDeepSeekEffort="max";options.QuipOpenAiEffort="none";Reject(()=>a.Save(options),"invalid Astra quip effort");
+        options.QuipOpenAiEffort="high";
         options.DailyRequests=2;options.DailyUsd=0.1m;options.MaxOutputTokens=8192;
         a.Save(options);
         var reloaded=New().Load();
         Check(reloaded.ChatHotkey=="K" && reloaded.OpenAiEffort=="xhigh" && reloaded.DeepSeekEffort=="none"
             && reloaded.Enabled && reloaded.DailyUsd==0.1m && reloaded.MaxOutputTokens==8192,"all settings round trip");
+        Check(reloaded.Provider=="deepseek" && reloaded.QuipProvider=="openai" &&
+            reloaded.QuipDeepSeekEffort=="max" && reloaded.QuipOpenAiEffort=="high",
+            "quip provider and effort retained separately from chat");
         Check(!b.Load().Enabled,"another portable version starts disabled");
         options.ChatHotkey="Alt+K";Reject(()=>a.Save(options),"invalid shortcut");
         options.ChatHotkey="";options.MaxOutputTokens=8193;Reject(()=>a.Save(options),"output above limit");
@@ -111,8 +189,12 @@ static class StorageTest
         var q=a.Reserve("deepseek",1234,240);u=a.Today();
         a.Finish(q,-1,-1,0);a.Release(q);
         Check(New().Today().CostUsd==u.CostUsd && New().Today().EstimatedRequests==1,"unknown usage cannot be refunded");
+        u=a.Today();
+        Check(u.DeepSeek.EstimatedRequests==1 && u.DeepSeek.ReservedUsd==q.Amount &&
+            u.Projected30Usd==AiStorage.Estimate("deepseek",1000,200,400)*30m,"unreported calls never inflate forecast");
         day=day.AddDays(1);
-        Check(a.Today().Requests==0 && a.Today().CostUsd==0m,"local midnight starts new budget");
+        Check(a.Today().Requests==0 && a.Today().CostUsd==0m && a.Today().DeepSeek.Requests==0 &&
+            a.Today().Projected30Usd==0,"local midnight starts new budget");
         options.Provider="openai";options.DailyRequests=20;options.DailyUsd=AiStorage.Estimate("openai",250,256,0);a.Save(options);
         var v=a.Reserve("openai",250,256);
         Reject(()=>a.Reserve("openai",1,1),"reserve exactly budget then block");
@@ -133,6 +215,8 @@ static class StorageTest
             catch(InvalidOperationException){}
         });
         Check(counted==7 && New().Today().Requests==7,"parallel reservation limit across multiple windows");
+        Check(a.Today().OpenAi.EstimatedRequests==7 && a.Today().SettledUsd==0,"parallel budgets preserve provider totals");
+        Compatibility(owner,a);
         string usage=Path.Combine(owner,"usage.bin");
         File.WriteAllBytes(usage,new byte[]{1,2,3});
         Reject(()=>a.Reserve("openai",1,1),"damaged budget stops calls");

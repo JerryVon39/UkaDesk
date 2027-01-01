@@ -26,10 +26,13 @@ namespace UkagakaBangumi
             c.Text[5]=cool?"善意的冷幽默，句子短，偶尔停顿。":"轻快，偶尔用拟声词，不堆叠感叹号。";
             c.Text[6]="对方认真时认真回应，闲聊时偶尔开个小玩笑。";
             c.Text[7]="不拿外貌和隐私开玩笑。";
-            c.Text[8]=cool?"……你说的最后一次，到底是从哪次开始算的？":"叮！今天的快乐额度还没用完呢。";
-            (cool?new[]{40,20,70,25,80}:new[]{80,85,30,70,70}).CopyTo(c.Scores,0);
+            c.Text[8]=cool?"对方：明天开始早起。\r\n我：……要给明天的你留张字据吗？":"对方：今天有彩虹。\r\n我：哇，快告诉我，它另一头落在哪儿了？";
+            c.Text[10]=cool?"偶尔用停顿或一句反问收尾。对方累了就少说两句。":"先接住对方说的细节，再接一句短短的感想。";
+            (cool?new[]{40,20,70,25,80,20}:new[]{80,85,30,70,70,85}).CopyTo(c.Scores,0);
             return c;
         }
+        // A local build may supply authored speech patterns without embedding private voices here.
+        partial void ApplyAiRoleStyle(string role,AiPersonaCard card);
         AiPersonaCard RolePersona(string role)
         {
             RoleBook book;
@@ -47,8 +50,21 @@ namespace UkagakaBangumi
             c.Text[5]=lively?"轻快、有好奇心，偶尔用短促的感叹句。":"安静、细腻，话不多，带一点幽默。";
             c.Text[6]="自然地回应，偶尔用符合身份的小细节表达关心。";
             c.Text[7]="不讥讽个人经历，不拿隐私开玩笑。";
-            if(AiPersonaCard.Allowed(book.sampleText,8))c.Text[8]=book.sampleText;
-            if(lively)new[]{70,80,20,65,60}.CopyTo(c.Scores,0);
+            c.Text[10]=lively?"从对方的一点小发现接话，偶尔追问一句。":"先用短句接话，偶尔借眼前的小事表达心意，允许留白。";
+            var sample=new List<string>();
+            foreach(string line in new[]{book.sampleText,book.fallback,book.emptySchedule}){
+                if(String.IsNullOrWhiteSpace(line)||line.Contains("{")||line.Contains("}")||!AiPersonaCard.Allowed(line,8))continue;
+                string quote=line.Trim();
+                if(!sample.Contains(quote) && String.Join("\r\n",sample.Concat(new[]{quote})).Length<=AiPersonaCard.Limits[8])
+                    sample.Add(quote);
+            }
+            c.Text[8]=String.Join("\r\n",sample);
+            if(lively)new[]{70,80,20,65,60,75}.CopyTo(c.Scores,0);
+            if(role==OriginalId && RoleName(role)=="栞" && c.Text[3].Contains("晚场场记")){
+                c.Text[10]="留意细小的声音，偶尔借票根或场记簿说心事。说错片名会轻轻自嘲，不必句句都提影院。";
+                c.Text[8]="对方：你又记错片名啦。\r\n我：嗯……可那扇门响了两声，我没记错。\r\n对方：今天好像没什么特别的。\r\n我：刚才你笑了一下。够我在票根上记一行了。";
+            }
+            ApplyAiRoleStyle(role,c);
             return c;
         }
         AiPersonaCard ResolveAiPersona(string id)
@@ -59,12 +75,16 @@ namespace UkagakaBangumi
             string role=id.Substring(5);
             return RolePersona(_books.ContainsKey(role)?role:_who);
         }
-        string AiPersonaPrompt(){return ResolveAiPersona(Personas.Selected(_who)).Prompt();}
+        string AiPersonaPrompt()
+        {
+            var card=ResolveAiPersona(Personas.Selected(_who));
+            return card.Prompt(Personas.UseAffinity?RelationshipStage:-1);
+        }
         string AiPersonaName(){return ResolveAiPersona(Personas.Selected(_who)).Name;}
         string AiPersonaKey()
         {
             string id=Personas.Selected(_who);
-            return AiPersonaStore.Identity(_who,id,ResolveAiPersona(id));
+            return AiPersonaStore.Identity(_who,id,ResolveAiPersona(id))+(Personas.UseAffinity?"|adaptive":"");
         }
         bool CanCloseAiPersonas()
         {
@@ -88,8 +108,8 @@ namespace UkagakaBangumi
             readonly PetWindow pet;
             internal readonly Window Window;
             readonly ScrollViewer scroll;
-            readonly ComboBox list;
-            readonly CheckBox pinned;
+            readonly ComboBox list,length;
+            readonly CheckBox pinned,affinity;
             readonly TextBox[] fields=new TextBox[AiPersonaCard.Keys.Length];
             readonly Slider[] traits=new Slider[AiPersonaCard.Traits.Length];
             readonly List<string> ids=new List<string>();
@@ -133,6 +153,14 @@ namespace UkagakaBangumi
                 remove=Button(bar,"删除","delete",Delete);
                 hint=Label(head,"",12,false);
 
+                var speech=Card(panel,"回复方式");
+                Label(speech,"回复长度",12,false);
+                length=AppearanceOptions("回复长度",Prefix+"length",AiPersonaCard.Lengths,1);
+                speech.Children.Add(length);
+                length.SelectionChanged+=delegate{Change();};
+                Trait(speech,2);Trait(speech,5);
+                affinity=pet.CompanionOption(speech,"按当前角色的好感阶段调整语气",Prefix+"affinity",Store.UseAffinity,delegate{Change();});
+                Label(speech,"所有人格共用此开关。开启后只传达相处语气，好感数值和手账留在本机。",12,false);
                 var basic=Card(panel,"身份与说话方式");
                 Field(basic,0);
                 var names=new Grid();
@@ -142,12 +170,14 @@ namespace UkagakaBangumi
                 var b=new StackPanel{Margin=new Thickness(4,0,0,0)};
                 Grid.SetColumn(b,1);names.Children.Add(a);names.Children.Add(b);basic.Children.Add(names);
                 Field(a,1);Field(b,2);
-                Field(basic,3);Field(basic,4);Field(basic,5);
+                Field(basic,3);Field(basic,4);Field(basic,5);Field(basic,10);
+                Label(basic,"用一两组短对话示范口吻，例如「对方：回来了。」「我：嗯，茶还热着。」",12,false);
+                Field(basic,8);
                 var sliders=Card(panel,"性格倾向");
                 Label(sliders,"数值影响回复风格，主动程度不会自动开启聊天。",12,false);
-                for(int i=0;i<traits.Length;i++)Trait(sliders,i);
-                var style=Card(panel,"示例与边界");
-                Field(style,6);Field(style,7);Field(style,8);
+                foreach(int i in new[]{0,1,3,4})Trait(sliders,i);
+                var style=Card(panel,"偏好与边界");
+                Field(style,6);Field(style,7);
                 var more=new StackPanel();
                 var extra=new Expander{Header="高级设置",Content=more,Margin=new Thickness(0,6,0,4)};
                 extra.SetResourceReference(Control.ForegroundProperty,"UkaText");
@@ -164,6 +194,7 @@ namespace UkagakaBangumi
                 Button(actions,"关闭","close",()=>Window.Close());
                 pet.BindAgentPanel(Window,root);
                 pinned.SetResourceReference(Control.ForegroundProperty,"UkaText");
+                affinity.SetResourceReference(Control.ForegroundProperty,"UkaText");
                 status.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
                 save.SetResourceReference(Control.BackgroundProperty,"UkaSelected");
                 save.SetResourceReference(Control.ForegroundProperty,"UkaFocus");
@@ -217,11 +248,17 @@ namespace UkagakaBangumi
             {
                 var row=new DockPanel{Margin=new Thickness(0,4,0,4)};
                 var name=Label(row,AiPersonaCard.Descriptions[i],13,true);
-                name.Width=54;
+                name.Width=67;
                 var value=Label(row,"0",13,false);
-                value.Width=40;value.TextAlignment=TextAlignment.Right;DockPanel.SetDock(value,Dock.Right);
-                var slider=new Slider{Minimum=0,Maximum=100,TickFrequency=1,IsSnapToTickEnabled=true,VerticalAlignment=VerticalAlignment.Center};
-                slider.ValueChanged+=delegate{value.Text=((int)slider.Value).ToString();Change();};
+                bool expressive=i==2||i==5;
+                value.Width=expressive?172:40;value.TextAlignment=TextAlignment.Right;DockPanel.SetDock(value,Dock.Right);
+                var slider=new Slider{Minimum=0,Maximum=100,TickFrequency=1,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center};
+                Action refresh=delegate{
+                    int n=(int)slider.Value;
+                    value.Text=(i==2?AiPersonaCard.Teasing(n)+"  ":i==5?AiPersonaCard.Emotion(n)+"  ":"")+n.ToString();
+                };
+                refresh();
+                slider.ValueChanged+=delegate{refresh();Change();};
                 AutomationProperties.SetAutomationId(slider,Prefix+AiPersonaCard.Traits[i]);
                 AutomationProperties.SetName(slider,AiPersonaCard.Descriptions[i]);
                 traits[i]=slider;row.Children.Add(slider);p.Children.Add(row);
@@ -268,6 +305,8 @@ namespace UkagakaBangumi
                     if(id==null){ids.Add(null);list.Items.Add("新建草稿");}
                     list.SelectedIndex=ids.IndexOf(id);
                     pinned.IsChecked=pin;
+                    affinity.IsChecked=Store.UseAffinity;
+                    length.SelectedIndex=card.LengthMode;
                     for(int i=0;i<fields.Length;i++)fields[i].Text=card.Text[i];
                     for(int i=0;i<traits.Length;i++)traits[i].Value=card.Scores[i];
                     bool custom=id!=null&&Store.Custom.ContainsKey(id);
@@ -292,7 +331,7 @@ namespace UkagakaBangumi
             }
             AiPersonaCard Collect()
             {
-                var c=new AiPersonaCard();
+                var c=new AiPersonaCard{LengthMode=length.SelectedIndex};
                 for(int i=0;i<fields.Length;i++)c.Text[i]=fields[i].Text.Trim();
                 for(int i=0;i<traits.Length;i++)c.Scores[i]=(int)traits[i].Value;
                 c.Validate();return c;
@@ -328,6 +367,7 @@ namespace UkagakaBangumi
                     }
                     next.Custom[id]=draft;
                 }
+                next.UseAffinity=affinity.IsChecked==true;
                 next.Select(pet._who,id,pinned.IsChecked==true);
                 Commit(next);
                 status.Text="已保存并使用「"+pet.AiPersonaName()+"」。";
@@ -345,7 +385,9 @@ namespace UkagakaBangumi
                 string stem=c.Name;
                 if(stem.Length>28)stem=stem.Substring(0,Char.IsHighSurrogate(stem[27])?27:28);
                 c.Text[0]=Unique(stem+" · 副本");
+                bool useAffinity=affinity.IsChecked==true;
                 Load(null,c,pinned.IsChecked==true,true);
+                affinity.IsChecked=useAffinity;
                 fields[0].Focus();fields[0].SelectAll();
             }
             void Delete()

@@ -110,106 +110,181 @@ namespace UkagakaBangumi
             readonly PetWindow pet;
             readonly AiStorage vault;
             readonly Window win;
-            readonly StackPanel body;
             readonly AiOptions options;
             readonly CheckBox enabled;
-            readonly ComboBox model,strength,shortcut;
-            readonly PasswordBox password;
+            readonly ComboBox model,strength,quipModel,quipStrength,shortcut;
             readonly TextBox count,budget,tokens;
-            readonly TextBlock providerText,secretInfo,usage,status,modelId;
+            readonly TextBlock providerText,secretInfo,usage,status,modelId,forecast,reserved,legacy;
             readonly Button save,test,discover,forget;
             readonly string[] providers={"deepseek","openai"};
-            readonly string[] effort;
-            readonly string[] letters;
-            int selection;
-            bool deleting,rendering;
+            readonly string[] services={"DeepSeek","OpenAI"};
+            readonly string[] effort,quipEffort,letters;
+            readonly PasswordBox[] drafts=new PasswordBox[2];
+            readonly Button[] keyTabs=new Button[2];
+            readonly TextBlock[] breakdown=new TextBlock[2];
+            readonly bool[] saved=new bool[2];
+            int selection,quipSelection,keySelection;
+            bool deleting,rendering,closed;
             CancellationTokenSource query;
 
             public AiSettingsView(PetWindow owner)
             {
                 pet=owner;vault=pet.AiVault;options=vault.Load();
                 effort=new[]{options.DeepSeekEffort,options.OpenAiEffort};
+                quipEffort=new[]{options.QuipDeepSeekEffort,options.QuipOpenAiEffort};
                 selection=options.Provider=="openai"?1:0;
+                quipSelection=options.QuipProvider=="openai"?1:0;
+                StackPanel body;
                 win=pet.UtilityWindow("UkaDesk · AI 设置",out body);
-                win.Width=598;win.MinWidth=426;win.Height=Math.Min(win.MaxHeight,760);win.SizeToContent=SizeToContent.Manual;
+                win.Width=604;win.MinWidth=426;
+                win.Height=Math.Min(win.MaxHeight,758);win.MinHeight=Math.Min(win.MaxHeight,410);
+                win.SizeToContent=SizeToContent.Manual;
                 AiId(win,"settings");
-                var head=new DockPanel();
+                var scroll=(ScrollViewer)win.Content;win.Content=null;
+                var root=new DockPanel();win.Content=root;
+                var head=new DockPanel{Margin=new Thickness(18,13,12,4)};
+                var foot=new StackPanel{Margin=new Thickness(18,2,18,8)};
+                DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
+                DockPanel.SetDock(foot,Dock.Bottom);root.Children.Add(foot);
+                body.Margin=new Thickness(17,2,17,4);root.Children.Add(scroll);
                 var cards=pet.UtilityButton(head,"人格管理","ai-edit-personas",pet.OpenAiPersonas);
                 DockPanel.SetDock(cards,Dock.Right);
-                AiText(head,"AI 聊天","settings-title",20,true);
-                body.Children.Add(head);
-                enabled=new CheckBox{Content="启用 AI 聊天",IsChecked=options.Enabled,Margin=new Thickness(1,5,0,4)};
+                var go=pet.UtilityButton(head,"用量与预算","ai-go-usage",()=>scroll.ScrollToBottom());
+                DockPanel.SetDock(go,Dock.Right);
+                AiText(head,"AI 设置","settings-title",20,true);
+                enabled=new CheckBox{Content="启用 AI 聊天",IsChecked=options.Enabled,Margin=new Thickness(1,2,0,3)};
                 enabled.SetResourceReference(Control.ForegroundProperty,"UkaText");
                 AiId(enabled,"enable");body.Children.Add(enabled);
-                AiText(body,"只有点击发送或重新生成才会提交人格设定和本次对话。不会截图、读取电脑活动或执行操作。",null,12);
-                var services=new StackPanel();var card=ToolCard(services,14);card.Margin=new Thickness(0,9,0,10);body.Children.Add(card);
-                var modelRow=new Grid();
-                modelRow.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
-                modelRow.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star)});
-                var service=new StackPanel{Margin=new Thickness(0,0,10,0)};var reasoning=new StackPanel();Grid.SetColumn(reasoning,1);
-                modelRow.Children.Add(service);modelRow.Children.Add(reasoning);services.Children.Add(modelRow);
-                AiText(service,"聊天模型",null,13,true);AiText(reasoning,"思考强度",null,13,true);
-                model=AppearanceOptions("聊天模型","ai-model",providers.Select(AiTitle),selection);
-                strength=AppearanceOptions("思考强度","ai-effort",new string[0],-1);
-                service.Children.Add(model);reasoning.Children.Add(strength);
-                modelId=AiText(services,"","model-id",12);
-                providerText=AiText(services,"","key-label",13,true);
-                password=new PasswordBox{MaxLength=4096,Padding=new Thickness(9,7,9,7),Margin=new Thickness(0,3,0,0),MinHeight=33};
-                AiId(password,"key");AutomationProperties.SetName(password,"API Key");
-                password.SetResourceReference(Control.BackgroundProperty,"UkaCanvas");
-                password.SetResourceReference(Control.ForegroundProperty,"UkaText");
-                password.SetResourceReference(Control.BorderBrushProperty,"UkaLine");
-                password.SetResourceReference(PasswordBox.CaretBrushProperty,"UkaText");
-                services.Children.Add(password);
-                secretInfo=AiText(services,"","key-status",12);
-                var controls=new WrapPanel{Margin=new Thickness(0,5,0,0)};
-                test=pet.UtilityButton(controls,"测试连接","ai-test",()=>Probe(false));
-                discover=pet.UtilityButton(controls,"获取模型列表","ai-models",()=>Probe(true));
-                forget=pet.UtilityButton(controls,"忘记密钥","ai-forget",DeleteKey);
-                services.Children.Add(controls);
-                AiText(services,"测试只请求官方模型目录，不发送聊天。密钥按当前 Windows 用户加密保存，留空沿用。切换模型前请保存新密钥。",null,12);
-                var limits=new StackPanel();
-                body.Children.Add(ToolCard(limits,14));
-                AiText(limits,"每日用量与限制",null,15,true);
-                usage=AiText(limits,"","usage",12);
-                var cols=new UniformGrid{Columns=3};
-                count=Input(cols,"请求次数","limit-count",options.DailyRequests.ToString());
-                budget=Input(cols,"预算（美元）","limit-usd",options.DailyUsd.ToString("0.######",CultureInfo.InvariantCulture));
-                tokens=Input(cols,"输出上限","output-limit",options.MaxOutputTokens.ToString());
-                limits.Children.Add(cols);
-                AiText(limits,"次数与预算由两个模型共用，按本机日期重置，设为 0 即暂停。单次上限 256～8192 Token，包含思考。费用为估算，实际以服务商账单为准。",null,12);
-                var keys=new DockPanel{Margin=new Thickness(0,11,0,0)};
-                var label=AiText(keys,"聊天快捷键",null,13,true);label.Margin=new Thickness(0,6,13,4);DockPanel.SetDock(label,Dock.Left);
-                letters=new[]{""}.Concat(Enumerable.Range(65,26).Select(i=>((char)i).ToString())).ToArray();
-                shortcut=AppearanceOptions("聊天快捷键","ai-hotkey",letters.Select(s=>s==""?"关闭":"Ctrl + Alt + "+s),Math.Max(0,Array.IndexOf(letters,options.ChatHotkey)));
-                keys.Children.Add(shortcut);body.Children.Add(keys);
-                status=AiText(body,"AI 功能默认关闭。未启用时，原来的「说句话」仍可使用。","feedback",13);
-                var actions=new WrapPanel{Margin=new Thickness(0,6,0,0)};
-                save=pet.UtilityButton(actions,"保存设置","ai-save",Save);
-                pet.UtilityButton(actions,"取消","ai-cancel",win.Close);
-                body.Children.Add(actions);
+                AiText(body,"仅发送和重新生成时提交人格与对话。不会截图、读取电脑活动或执行操作。",null,12);
+
+                var models=Card(body);
+                ModelRow(models,"聊天模型","聊天思考强度","",selection,out model,out strength);
+                ModelRow(models,"吐槽模型 · 预设","吐槽思考强度","quip-",quipSelection,out quipModel,out quipStrength);
+                AiText(models,"吐槽功能尚未启用。这里仅保存偏好，不会自动调用 API。","quip-note",12);
                 model.SelectionChanged+=delegate{
                     if(model.SelectedIndex<0)return;
-                    CancelProbe();selection=model.SelectedIndex;password.Clear();ShowModel();
-                    status.Text="已切换模型，保存后生效。切换服务商会清空本次聊天。";
+                    selection=model.SelectedIndex;
+                    ShowEffort(strength,selection,effort);
+                    ShowKey(selection);
+                    status.Text=providers[selection]!=options.Provider?"保存后切换聊天模型，并清空本次聊天。":"保存后生效。";
+                };
+                quipModel.SelectionChanged+=delegate{
+                    if(quipModel.SelectedIndex<0)return;
+                    quipSelection=quipModel.SelectedIndex;
+                    ShowEffort(quipStrength,quipSelection,quipEffort);
                 };
                 strength.SelectionChanged+=delegate{
                     if(!rendering && strength.SelectedIndex>=0)effort[selection]=AiProvider.Efforts(AiModel(providers[selection]))[strength.SelectedIndex];
                 };
-                password.PasswordChanged+=delegate{
-                    CancelProbe();deleting=false;forget.Content="忘记密钥";
-                    secretInfo.Text=password.Password.Length>0?"新密钥尚未保存，测试连接将使用本次输入。":
-                        forget.IsEnabled?"已保存，仅供当前服务商使用。":"还没有密钥。请使用自己的 API Key。";
+                quipStrength.SelectionChanged+=delegate{
+                    if(!rendering && quipStrength.SelectedIndex>=0)quipEffort[quipSelection]=AiProvider.Efforts(AiModel(providers[quipSelection]))[quipStrength.SelectedIndex];
                 };
+
+                var access=Card(body);
+                var tabs=new UniformGrid{Columns=2};
+                access.Children.Add(tabs);
+                var keyHeader=new DockPanel();
+                providerText=AiText(keyHeader,"","key-label",13,true);DockPanel.SetDock(providerText,Dock.Left);
+                modelId=AiText(keyHeader,"","model-id",12);modelId.TextAlignment=TextAlignment.Right;
+                access.Children.Add(keyHeader);
+                // Separate masked drafts survive tab and model changes. Saved keys
+                // are never copied into the editor, including on window activation.
+                for(int i=0;i<providers.Length;i++){
+                    int index=i;
+                    saved[i]=vault.HasKey(providers[i]);
+                    keyTabs[i]=pet.UtilityButton(tabs,services[i],"ai-key-"+providers[i],()=>ShowKey(index));
+                    if(i==1)keyTabs[i].Margin=new Thickness(0,0,0,6);
+                    var box=drafts[i]=new PasswordBox{MaxLength=4096,Padding=new Thickness(9,7,9,7),MinHeight=33};
+                    AutomationProperties.SetName(box,services[i]+" API Key");
+                    box.SetResourceReference(Control.BackgroundProperty,"UkaCanvas");
+                    box.SetResourceReference(Control.ForegroundProperty,"UkaText");
+                    box.SetResourceReference(Control.BorderBrushProperty,"UkaLine");
+                    box.SetResourceReference(PasswordBox.CaretBrushProperty,"UkaText");
+                    box.PasswordChanged+=delegate{
+                        if(closed || rendering)return;
+                        CancelProbe();UpdateKeys();
+                        status.Text=HasDraft(index)?"点「保存设置」后保存所有已填写的密钥。":"留空会沿用已保存的密钥。";
+                    };
+                    access.Children.Add(box);
+                }
+                secretInfo=AiText(access,"","key-status",12);
+                var controls=new WrapPanel{Margin=new Thickness(0,4,0,0)};
+                test=pet.UtilityButton(controls,"测试连接","ai-test",()=>Probe(false));
+                discover=pet.UtilityButton(controls,"获取模型列表","ai-models",()=>Probe(true));
+                forget=pet.UtilityButton(controls,"忘记密钥","ai-forget",DeleteKey);
+                access.Children.Add(controls);
+                AiText(access,"按当前 Windows 用户加密保存。测试只查询所选服务商的模型目录，不发送对话。",null,12);
+
+                var limits=Card(body);
+                AiText(limits,"每日预算",null,15,true);
+                var cols=new UniformGrid{Columns=3};
+                count=Input(cols,"请求次数","limit-count",options.DailyRequests.ToString());
+                budget=Input(cols,"预算（美元）","limit-usd",options.DailyUsd.ToString("0.######",CultureInfo.InvariantCulture));
+                tokens=Input(cols,"单次输出上限","output-limit",options.MaxOutputTokens.ToString());
+                limits.Children.Add(cols);
+                AiText(limits,"两家共用次数和预算，本机零点重置，任一设为 0 即暂停。输出上限为 256～8192 Token，含思考。",null,12);
+
+                var stats=Card(body);
+                AiText(stats,"今日用量",null,15,true);
+                usage=AiText(stats,"","usage",13,true);
+                forecast=AiText(stats,"","usage-forecast",13,true);
+                reserved=AiText(stats,"","usage-reserved",12);
+                for(int i=0;i<providers.Length;i++){
+                    breakdown[i]=AiText(stats,"","usage-"+providers[i],12);
+                    breakdown[i].Margin=new Thickness(0,7,0,2);
+                }
+                legacy=AiText(stats,"","usage-legacy",12);
+                AiText(stats,"缓存命中已含在输入中。费用按参考单价估算，实际以服务商账单为准。",null,12);
+
+                var keys=new DockPanel{Margin=new Thickness(0,4,0,0)};
+                var label=AiText(keys,"聊天快捷键",null,13,true);label.Margin=new Thickness(0,6,13,4);DockPanel.SetDock(label,Dock.Left);
+                letters=new[]{""}.Concat(Enumerable.Range(65,26).Select(i=>((char)i).ToString())).ToArray();
+                shortcut=AppearanceOptions("聊天快捷键","ai-hotkey",letters.Select(s=>s==""?"关闭":"Ctrl + Alt + "+s),Math.Max(0,Array.IndexOf(letters,options.ChatHotkey)));
+                keys.Children.Add(shortcut);body.Children.Add(keys);
+
+                var feedback=new StackPanel();
+                status=AiText(feedback,"AI 聊天已关闭。仍可使用本地「说句话」。","feedback",13);
+                foot.Children.Add(new ScrollViewer{Content=feedback,MaxHeight=63,Focusable=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+                var actions=new WrapPanel{Margin=new Thickness(0,5,0,0)};
+                save=pet.UtilityButton(actions,"保存设置","ai-save",Save);
+                pet.UtilityButton(actions,"取消","ai-cancel",win.Close);
+                foot.Children.Add(actions);
                 win.Closed+=delegate{
-                    CancelProbe();password.Clear();
+                    closed=true;CancelProbe();foreach(var box in drafts)box.Clear();
                     pet._refreshAiUsage=null;pet._aiSetupWindow=null;
                 };
                 win.Activated+=delegate{pet.SetPreferencePalette(win,new MenuPalette(pet,false,true));Stats();};
-                pet.BindAgentPanel(win,body);AiPrimary(save);
-                ShowModel();Stats();
-                if(enabled.IsChecked==true)status.Text="已启用。只在你发送时调用模型。";
+                pet.BindAgentPanel(win,root);AiPrimary(save);
+                forecast.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
+                ShowEffort(strength,selection,effort);ShowEffort(quipStrength,quipSelection,quipEffort);
+                ShowKey(selection);Stats();
+                if(enabled.IsChecked==true)status.Text="已启用。只在你发送时调用聊天模型。";
                 if((options.ChatHotkey??"")!=pet._aiHotkey)status.Text="快捷键未能注册，请换一个字母。";
+            }
+            static StackPanel Card(Panel parent)
+            {
+                var content=new StackPanel();var card=ToolCard(content,13);
+                card.Margin=new Thickness(0,4,0,6);parent.Children.Add(card);return content;
+            }
+            void ModelRow(Panel parent,string label,string reasoning,string prefix,int index,out ComboBox chooser,out ComboBox level)
+            {
+                var row=new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
+                row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star)});
+                var left=new StackPanel{Margin=new Thickness(0,0,10,0)};var right=new StackPanel();Grid.SetColumn(right,1);
+                row.Children.Add(left);row.Children.Add(right);parent.Children.Add(row);
+                AiText(left,label,null,13,true);AiText(right,reasoning,null,13,true);
+                chooser=AppearanceOptions(label,"ai-"+prefix+"model",providers.Select(AiTitle),index);
+                level=AppearanceOptions(reasoning,"ai-"+prefix+"effort",new string[0],-1);
+                left.Children.Add(chooser);right.Children.Add(level);
+            }
+            void ShowEffort(ComboBox chooser,int index,string[] choices)
+            {
+                rendering=true;
+                var values=AiProvider.Efforts(AiModel(providers[index]));
+                chooser.ItemsSource=values.Select(AiEffortName).ToArray();
+                chooser.SelectedIndex=Math.Max(0,Array.IndexOf(values,choices[index]));
+                rendering=false;
             }
             TextBox Input(Panel grid,string label,string id,string initial)
             {
@@ -221,26 +296,63 @@ namespace UkagakaBangumi
             {
                 pet._aiSetupWindow=win;pet._refreshAiUsage=Stats;win.Show();
             }
-            void ShowModel()
+            bool HasDraft(int index)
             {
-                rendering=true;
-                string id=providers[selection],name=AiModel(id);
-                var values=AiProvider.Efforts(name);
-                strength.ItemsSource=null;strength.ItemsSource=values.Select(AiEffortName).ToArray();
-                strength.SelectedIndex=Math.Max(0,Array.IndexOf(values,effort[selection]));rendering=false;
-                modelId.Text=name+"    ·    "+(selection==0?"api.deepseek.com":"api.openai.com");
-                providerText.Text=(selection==0?"DeepSeek":"OpenAI")+" API Key";
-                bool saved=vault.HasKey(id);
-                secretInfo.Text=saved?"已保存，仅供当前服务商使用。":"还没有密钥。请使用自己的 API Key。";
-                forget.IsEnabled=saved;deleting=false;forget.Content="忘记密钥";
+                using(var value=drafts[index].SecurePassword)return value.Length>0;
+            }
+            void ShowKey(int index)
+            {
+                CancelProbe();keySelection=index;UpdateKeys();
+                status.Text="正在编辑 "+services[index]+" 密钥。切换密钥页不会改变所选模型。";
+            }
+            void UpdateKeys()
+            {
+                for(int i=0;i<providers.Length;i++){
+                    bool active=i==keySelection;
+                    drafts[i].Visibility=active?Visibility.Visible:Visibility.Collapsed;
+                    AiId(drafts[i],active?"key":"key-inactive");
+                    var tab=keyTabs[i];
+                    tab.Content=services[i]+" · "+(HasDraft(i)?"待保存":saved[i]?"已保存":"未填写");
+                    AutomationProperties.SetName(tab,tab.Content.ToString()+(active?"，当前编辑":""));
+                    tab.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
+                    tab.SetResourceReference(Control.BackgroundProperty,active?"UkaSelected":"UkaField");
+                    tab.SetResourceReference(Control.ForegroundProperty,active?"UkaFocus":"UkaText");
+                    tab.SetResourceReference(Control.BorderBrushProperty,active?"UkaFocus":"UkaLine");
+                }
+                providerText.Text=services[keySelection]+" API Key";
+                modelId.Text=keySelection==0?"api.deepseek.com":"api.openai.com";
+                secretInfo.Text=HasDraft(keySelection)?"尚未保存。测试连接将使用本次输入。":
+                    saved[keySelection]?"已保存。留空沿用，输入新密钥可替换。":
+                    keySelection==selection?"聊天需填写当前服务商的密钥。":"此服务未用于聊天，可稍后填写密钥。";
+                forget.IsEnabled=saved[keySelection];deleting=false;forget.Content="忘记密钥";
+                AutomationProperties.SetName(forget,"忘记密钥");
+            }
+            static string Summary(string title,AiUsageRow row,bool total=false)
+            {
+                return title+"   ·   "+row.Requests+" 次   ·   "+
+                    (row.UnknownUsd>0 && !total?"未拆分 "+AiPrice(row.UnknownUsd):"约 "+AiPrice(row.SettledUsd))+
+                    (row.EstimatedRequests>0 && row.UnknownUsd==0?"   ·   预留 "+row.EstimatedRequests+" 次 "+AiPrice(row.ReservedUsd):"")+
+                    "\n输入 "+row.InputTokens+"   /   缓存命中 "+row.CachedTokens+"   /   输出 "+row.OutputTokens+" Token";
             }
             void Stats()
             {
                 try{
                     var u=vault.Today();
-                    usage.Text="今日 "+u.Requests+" 次   ·   输入 "+u.InputTokens+" / 输出 "+u.OutputTokens+" Token   ·   约 "+AiPrice(u.CostUsd)
-                        +(u.EstimatedRequests>0?"（含 "+u.EstimatedRequests+" 次预留估算）":"");
-                }catch{usage.Text="今日用量暂不可用。";}
+                    usage.Text=Summary("今日合计",u,true);
+                    forecast.Text=u.SettledRequests==(u.UnknownUsd>0?u.Legacy.SettledRequests:0)?
+                        "收到可核算的用量后显示 30 天预测。":
+                        "按今日已核算费用 × 30，预计 30 天 "+AiPrice(u.Projected30Usd);
+                    reserved.Text="预算已占用 "+AiPrice(u.CostUsd)+"。"+
+                        (u.EstimatedRequests>0?"预留 "+u.EstimatedRequests+" 次不代表实际扣费，未计入预测。":"当前没有预留。")+
+                        (u.UnknownUsd>0?"旧版存在未拆分费用 "+AiPrice(u.UnknownUsd)+"，未计入预测。":"");
+                    for(int i=0;i<providers.Length;i++)breakdown[i].Text=Summary(AiTitle(providers[i]),u.ForProvider(providers[i]));
+                    legacy.Visibility=u.Legacy.Requests>0?Visibility.Visible:Visibility.Collapsed;
+                    legacy.Text=Summary("旧版 · 未分模型",u.Legacy);
+                }catch{
+                    usage.Text="今日用量暂不可用。";
+                    forecast.Text=reserved.Text=legacy.Text="";
+                    foreach(var line in breakdown)line.Text="";
+                }
             }
             void CancelProbe()
             {
@@ -252,8 +364,8 @@ namespace UkagakaBangumi
                 if(query!=null)return;
                 var cts=query=new CancellationTokenSource();
                 try{
-                    string id=providers[selection],name=AiModel(id);
-                    string key=password.Password.Trim();
+                    string id=providers[keySelection],name=AiModel(id);
+                    string key=drafts[keySelection].Password.Trim();
                     if(key.Length==0)key=vault.GetKey(id);
                     if(String.IsNullOrWhiteSpace(key)){status.Text="请先填写当前服务商的密钥。";return;}
                     test.IsEnabled=discover.IsEnabled=false;
@@ -273,12 +385,16 @@ namespace UkagakaBangumi
             }
             void DeleteKey()
             {
-                if(!deleting){forget.Content="确认移除密钥";deleting=true;status.Text="再次点击将立即移除当前服务商的密钥，取消设置不会撤销此操作。";return;}
+                if(!deleting){
+                    forget.Content="确认移除密钥";AutomationProperties.SetName(forget,"确认移除密钥");
+                    deleting=true;status.Text="再次点击将立即移除 "+services[keySelection]+" 已保存的密钥，取消设置无法撤销。";
+                    return;
+                }
                 try{
                     CancelProbe();
-                    string id=providers[selection];vault.ClearKey(id);password.Clear();
+                    string id=providers[keySelection];vault.ClearKey(id);saved[keySelection]=false;
                     if(id==options.Provider)pet.AiPersonaChanged();
-                    ShowModel();status.Text="本机密钥已移除。";
+                    UpdateKeys();status.Text=services[keySelection]+" 已保存的密钥已移除。";
                 }catch{status.Text="无法移除本机密钥。";}
             }
             void Save()
@@ -287,26 +403,37 @@ namespace UkagakaBangumi
                 if(!Int32.TryParse(count.Text,out times) || times<0 || times>10000 ||
                    !Decimal.TryParse(budget.Text,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out cost) || cost<0 || cost>10000 ||
                    !Int32.TryParse(tokens.Text,out output)||output<256||output>8192)
-                {status.Text="请检查额度。次数和美元预算为 0～10000，输出上限为 256～8192。";return;}
-                string id=providers[selection],key=password.Password.Trim(),next=letters[Math.Max(0,shortcut.SelectedIndex)];
+                {status.Text="请检查额度。次数和美元预算为 0～10000，输出上限为 256～8192。";count.BringIntoView();return;}
+                string id=providers[selection],next=letters[Math.Max(0,shortcut.SelectedIndex)];
+                for(int i=0;i<providers.Length;i++){
+                    if(!HasDraft(i))continue;
+                    try{AiStorage.ValidateKey(drafts[i].Password.Trim());}
+                    catch(InvalidOperationException e){ShowKey(i);drafts[i].BringIntoView();status.Text=services[i]+" "+e.Message;return;}
+                }
                 try{
-                    if(enabled.IsChecked==true && String.IsNullOrWhiteSpace(key) && !vault.HasKey(id))
-                    {status.Text="启用前请填写所选服务商的 API Key。";return;}
+                    if(enabled.IsChecked==true && !HasDraft(selection) && !vault.HasKey(id))
+                    {ShowKey(selection);status.Text="启用聊天前请填写 "+services[selection]+" 的 API Key。";drafts[selection].BringIntoView();return;}
                 }catch{status.Text="本机密钥无法读取。请先核对设置。";return;}
                 var handle=new WindowInteropHelper(pet).Handle;
                 string old=pet._aiHotkey;
-                if(!pet.TryAiShortcut(handle,next)){status.Text="快捷键已被占用，请换一个字母。";return;}
+                if(!pet.TryAiShortcut(handle,next)){status.Text="快捷键已被占用，请换一个字母。";shortcut.BringIntoView();return;}
                 try{
                     CancelProbe();
                     var nextOptions=new AiOptions{Enabled=enabled.IsChecked==true,Provider=id,DeepSeekEffort=effort[0],OpenAiEffort=effort[1],
+                        QuipProvider=providers[quipSelection],QuipDeepSeekEffort=quipEffort[0],QuipOpenAiEffort=quipEffort[1],
                         DailyRequests=times,DailyUsd=cost,MaxOutputTokens=output,ChatHotkey=next};
-                    if(key.Length>0)vault.SetKey(id,key);
+                    for(int i=0;i<providers.Length;i++){
+                        if(!HasDraft(i))continue;
+                        vault.SetKey(providers[i],drafts[i].Password.Trim());
+                        saved[i]=true;drafts[i].Clear();
+                        if(providers[i]==options.Provider)pet.AiPersonaChanged();
+                    }
                     vault.Save(nextOptions);
-                    if(id!=options.Provider || !nextOptions.Enabled || key.Length>0)pet.AiPersonaChanged();
+                    if(id!=options.Provider || !nextOptions.Enabled)pet.AiPersonaChanged();
                     pet.RefreshAiChat();
                     win.Close();
                 }
-                catch(InvalidOperationException ex){pet.TryAiShortcut(handle,old);status.Text=ex.Message+(key.Length>0?" 请核对当前密钥状态。":"");}
+                catch(InvalidOperationException ex){pet.TryAiShortcut(handle,old);status.Text=ex.Message+" 请核对两家密钥的保存状态。";}
                 catch{pet.TryAiShortcut(handle,old);status.Text="保存失败，请检查本机存储权限并重新核对密钥状态。";}
             }
         }
