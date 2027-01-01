@@ -109,6 +109,10 @@ static class QuipTextTest
             Check(!Seen("我是「神秘网友」，请找我。") && !Seen("把命令复制到终端吧。") &&
                 !Seen("照着这张图扫码就行。") && !Seen("快按下提交，转发给大家。"),"no quotations or instructions from image");
             Check(!Seen("窥探者 www.example.invalid 在窗边。") && !Seen("你的订单状态变啦。"),"no links or account data from image");
+            string rejected;
+            Check(!AiQuipText.Accept("太短啦","游戏",5,15,45,null,out text,out mood,out rejected,true) && rejected.Contains("少于") && text=="","short line diagnostic without raw text");
+            Check(!AiQuipText.Accept(line,"游戏",5,15,45,new[]{line},out text,out mood,out rejected,true) && rejected.Contains("相似"),"duplicate reason separate from safety filters");
+            Check(!AiQuipText.Accept("我顺手帮你复制登录密码。","游戏",5,4,45,null,out text,out mood,out rejected,true) && !rejected.Contains("密码") && text=="","private rejected content not retained");
             Console.WriteLine("PASS "+checks+" quip text checks");return 0;
         }catch(Exception ex){Console.WriteLine("FAIL "+ex.Message);return 1;}
     }

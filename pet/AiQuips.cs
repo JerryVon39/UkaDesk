@@ -20,7 +20,7 @@ namespace UkagakaBangumi
         CancellationTokenSource _quipRequest;
         DateTime _previewAt, _quipRetry, _quipAfterChat;
         string _quipNote;
-        int _quipErrors;
+        int _quipErrors, _quipAngle;
         bool _quipInvalid, _showingQuip, _showingVisualQuip;
         string _quipHold;
         internal bool VisionActive {get{return _quipOptions!=null && _quipOptions.VisionMode==2;}}
@@ -164,6 +164,10 @@ namespace UkagakaBangumi
             try{
                 string persona=AiPersonaKey();
                 string prompt=AiQuipText.Prompt(AiPersonaPrompt(),o.QuipMinChars,o.QuipMaxChars,visual);
+                if(visual){
+                    string[] angles={"找一个最能说明当前活动的细节，给个意外的短评。","换个角度，找出画面里有趣的反差，别描述无关背景。","围绕显眼的对象打个比方，别只说颜色或壁纸。"};
+                    prompt+="\n"+angles[_quipAngle++%angles.Length];
+                }
                 var messages=new List<AiMessage>{new AiMessage("user",AiQuipText.Facts(category,seconds))};
                 string key=AiVault.GetKey(provider);
                 if(String.IsNullOrEmpty(key))throw new InvalidOperationException("请为吐槽模型填写密钥。");
@@ -195,8 +199,9 @@ namespace UkagakaBangumi
                 _quipErrors=0;_quipRetry=DateTime.MinValue;
                 string text,mood;
                 if(reply.Text.Trim()=="[SKIP]"){outcome="角色选择安静";return;}
-                if(reply.Text.Contains(key)|| !AiQuipText.Accept(reply.Text,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood,visual)){
-                    outcome="内容重复或不符合规则，已过滤";return;
+                string reason="疑似敏感内容";
+                if(reply.Text.Contains(key)|| !AiQuipText.Accept(reply.Text,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood,out reason,visual)){
+                    outcome=reason+"，已过滤";return;
                 }
                 if(!AiQuipText.OnTopic(text,category,visual)){outcome="话题过泛，已过滤";return;}
                 _speakingChatter=true;_showingQuip=true;_showingVisualQuip=visual;
