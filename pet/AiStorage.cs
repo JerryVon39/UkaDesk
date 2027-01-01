@@ -14,7 +14,18 @@ namespace UkagakaBangumi
         public string Provider { get; set; }
         public string DeepSeekEffort { get; set; }
         public string OpenAiEffort { get; set; }
-        // Independent preferences only. No scheduled requests in this version.
+        // A saved model preference alone must never opt an existing profile in.
+        public bool QuipEnabled { get; set; }
+        public int QuipIntervalSeconds { get; set; }
+        public int QuipChance { get; set; }
+        public int QuipStableSeconds { get; set; }
+        public int QuipCooldownSeconds { get; set; }
+        public int QuipDailyLimit { get; set; }
+        public int QuipMinChars { get; set; }
+        public int QuipMaxChars { get; set; }
+        public int QuipMaxTokens { get; set; }
+        public string QuipQuiet { get; set; }
+        public string QuipRules { get; set; }
         public string QuipProvider { get; set; }
         public string QuipDeepSeekEffort { get; set; }
         public string QuipOpenAiEffort { get; set; }
@@ -28,9 +39,19 @@ namespace UkagakaBangumi
             Provider="deepseek";
             DeepSeekEffort="low";
             OpenAiEffort="medium";
-            QuipProvider="deepseek";
+            QuipProvider="openai";
+            QuipIntervalSeconds=600;
+            QuipChance=70;
+            QuipStableSeconds=90;
+            QuipCooldownSeconds=1200;
+            QuipDailyLimit=20;
+            QuipMinChars=15;
+            QuipMaxChars=45;
+            QuipMaxTokens=512;
+            QuipQuiet="";
+            QuipRules="";
             QuipDeepSeekEffort="none";
-            QuipOpenAiEffort="low";
+            QuipOpenAiEffort="medium";
             ChatHotkey="";
             MaxOutputTokens=2048;
             DailyRequests=50;
@@ -78,6 +99,9 @@ namespace UkagakaBangumi
         public AiUsageRow DeepSeek { get; set; }
         public AiUsageRow OpenAi { get; set; }
         public AiUsageRow Legacy { get; set; }
+        // A subset of the provider rows. Never add it to the totals a second time.
+        public AiUsageRow Quips { get; set; }
+        public AiUsage(){Quips=new AiUsageRow();}
 
         internal AiUsageRow ForProvider(string provider){return provider=="deepseek"?DeepSeek:OpenAi;}
 
@@ -86,7 +110,7 @@ namespace UkagakaBangumi
         // on save so a provider change cannot move or double-count a request.
         internal AiUsage Summed()
         {
-            var sum=new AiUsage {Day=Day,DeepSeek=DeepSeek,OpenAi=OpenAi,Legacy=Legacy};
+            var sum=new AiUsage {Day=Day,DeepSeek=DeepSeek,OpenAi=OpenAi,Legacy=Legacy,Quips=Quips};
             sum.Add(DeepSeek);sum.Add(OpenAi);sum.Add(Legacy);
             return sum;
         }
@@ -108,6 +132,13 @@ namespace UkagakaBangumi
             if(DeepSeek==null || OpenAi==null || Legacy==null ||
                !DeepSeek.Valid() || !OpenAi.Valid() || !Legacy.Valid() ||
                DeepSeek.UnknownUsd!=0 || OpenAi.UnknownUsd!=0)return false;
+            if(Quips==null || !Quips.Valid() || Quips.UnknownUsd!=0)return false;
+            var available=new AiUsageRow();available.Add(DeepSeek);available.Add(OpenAi);
+            if(Quips.SettledRequests>available.SettledRequests || Quips.EstimatedRequests>available.EstimatedRequests ||
+               Quips.InputTokens>available.InputTokens || Quips.CachedTokens>available.CachedTokens ||
+               Quips.InputTokens-Quips.CachedTokens>available.InputTokens-available.CachedTokens ||
+               Quips.OutputTokens>available.OutputTokens || Quips.ReservedUsd>available.ReservedUsd ||
+               Quips.SettledUsd>available.SettledUsd)return false;
             var sum=Summed();
             return Requests==sum.Requests && EstimatedRequests==sum.EstimatedRequests &&
                 InputTokens==sum.InputTokens && OutputTokens==sum.OutputTokens && CachedTokens==sum.CachedTokens &&
@@ -120,10 +151,11 @@ namespace UkagakaBangumi
         internal readonly AiStorage Owner;
         internal readonly string Day, Provider;
         internal readonly decimal Amount;
+        internal readonly bool IsQuip;
         internal bool Closed;
-        internal AiReservation(AiStorage owner,string day,string provider,decimal amount)
+        internal AiReservation(AiStorage owner,string day,string provider,decimal amount,bool quip)
         {
-            Owner=owner; Day=day; Provider=provider; Amount=amount;
+            Owner=owner; Day=day; Provider=provider; Amount=amount; IsQuip=quip;
         }
     }
 
@@ -315,11 +347,33 @@ namespace UkagakaBangumi
                Array.IndexOf(new[]{"low","medium","high","xhigh","max"},openAi)<0)
                 throw new Fault("当前模型不支持该思考强度。");
         }
+        internal static void ValidateQuip(AiOptions o)
+        {
+            if(o.QuipIntervalSeconds<30 || o.QuipIntervalSeconds>86400)
+                throw new Fault("吐槽间隔应在 30～86400 秒之间。");
+            if(o.QuipChance<0 || o.QuipChance>100)
+                throw new Fault("触发概率应在 0～100 之间。");
+            if(o.QuipStableSeconds<5 || o.QuipStableSeconds>3600)
+                throw new Fault("前台停留应在 5～3600 秒之间。");
+            if(o.QuipCooldownSeconds<0 || o.QuipCooldownSeconds>86400)
+                throw new Fault("重复冷却应在 0～86400 秒之间。");
+            if(o.QuipDailyLimit<0 || o.QuipDailyLimit>1000)
+                throw new Fault("每日吐槽上限应在 0～1000 次之间。");
+            if(o.QuipMinChars<4 || o.QuipMaxChars>120 || o.QuipMinChars>o.QuipMaxChars)
+                throw new Fault("吐槽字数应在 4～120 之间，最短不能超过最长。");
+            if(o.QuipMaxTokens<128 || o.QuipMaxTokens>4096)
+                throw new Fault("吐槽输出上限应在 128～4096 Token 之间。");
+            if(o.QuipQuiet==null || !AiActivity.ValidQuiet(o.QuipQuiet))
+                throw new Fault("请按 23:00-08:00 填写安静时段，无需限制时留空。");
+            if(o.QuipRules==null || !AiActivity.ValidRules(o.QuipRules))
+                throw new Fault("请检查应用规则。每行一个进程名和秒数，例如 code=300，0 表示禁用。");
+        }
         static void Validate(AiOptions options)
         {
             if(options==null)throw new Fault("无法读取 AI 设置。");
             ValidateModels(options.Provider,options.DeepSeekEffort,options.OpenAiEffort);
             ValidateModels(options.QuipProvider,options.QuipDeepSeekEffort,options.QuipOpenAiEffort);
+            ValidateQuip(options);
             if(options.ChatHotkey==null || options.ChatHotkey.Length>1 ||
                (options.ChatHotkey.Length==1 && (options.ChatHotkey[0]<'A'||options.ChatHotkey[0]>'Z')))
                 throw new Fault("快捷键请使用一个大写英文字母，留空关闭。");
@@ -372,23 +426,34 @@ namespace UkagakaBangumi
         internal AiUsage Today(){return Locked(MeterForToday,false);}
         internal AiReservation Reserve(string provider,int inputUpperBound,int outputUpperBound)
         {
+            return Reserve(provider,inputUpperBound,outputUpperBound,false);
+        }
+        internal AiReservation ReserveQuip(string provider,int inputUpperBound,int outputUpperBound)
+        {
+            return Reserve(provider,inputUpperBound,outputUpperBound,true);
+        }
+        AiReservation Reserve(string provider,int inputUpperBound,int outputUpperBound,bool quip)
+        {
             return Locked(()=>{
                 ValidateProvider(provider);
                 var options=Options();
-                if(!options.Enabled)throw new Fault("请先开启 AI 功能并保存。");
-                if(options.Provider!=provider)throw new Fault("模型已切换，请重新发送。");
-                if(inputUpperBound<0 || outputUpperBound<1 || outputUpperBound>options.MaxOutputTokens)
+                if(quip ? !options.QuipEnabled : !options.Enabled)
+                    throw new Fault(quip?"请先开启主动吐槽并保存。":"请先开启 AI 聊天并保存。");
+                if((quip?options.QuipProvider:options.Provider)!=provider)throw new Fault("模型已切换，请重新发送。");
+                if(inputUpperBound<0 || outputUpperBound<1 || outputUpperBound>(quip?options.QuipMaxTokens:options.MaxOutputTokens))
                     throw new Fault("请求与当前输出上限不符，请重新发送。");
                 var m=MeterForToday();
+                if(quip && m.Quips.Requests>=options.QuipDailyLimit)throw new Fault("已达本机今日吐槽次数上限。");
                 if(m.Requests>=options.DailyRequests)throw new Fault("已达本机今日 AI 请求次数上限。");
                 var cost=Estimate(provider,inputUpperBound,outputUpperBound,0);
                 if(m.CostUsd+cost>options.DailyUsd)throw new Fault("预计会超过本机今日 AI 预算。可降低输出上限或调整预算。");
                 // Commit before dispatch. If the process exits without receiving
                 // usage, retain the reservation instead of assuming a free call.
-                var row=m.ForProvider(provider);
-                row.Requests++;row.EstimatedRequests++;row.CostUsd+=cost;row.ReservedUsd+=cost;
+                var pending=new AiUsageRow{Requests=1,EstimatedRequests=1,CostUsd=cost,ReservedUsd=cost};
+                m.ForProvider(provider).Add(pending);
+                if(quip)m.Quips.Add(pending);
                 Write(Meter,Json().Serialize(m.Summed()));
-                return new AiReservation(this,m.Day,provider,cost);
+                return new AiReservation(this,m.Day,provider,cost,quip);
             });
         }
 
@@ -408,15 +473,17 @@ namespace UkagakaBangumi
                 {
                     r.Closed=true;return false;
                 }
-                var row=m.ForProvider(r.Provider);
-                if(row.EstimatedRequests==0 || r.Amount>row.ReservedUsd)throw new Fault("请求记录需要重新核对。");
-                row.EstimatedRequests--;row.CostUsd-=r.Amount;row.ReservedUsd-=r.Amount;
-                if(release)row.Requests--;
+                var delta=new AiUsageRow{EstimatedRequests=-1,ReservedUsd=-r.Amount,CostUsd=-r.Amount};
+                if(release)delta.Requests=-1;
                 else
                 {
-                    checked {row.InputTokens+=input;row.OutputTokens+=output;row.CachedTokens+=cached;}
-                    row.CostUsd+=Estimate(r.Provider,input,output,cached);
+                    delta.InputTokens=input;delta.OutputTokens=output;delta.CachedTokens=cached;
+                    delta.CostUsd+=Estimate(r.Provider,input,output,cached);
                 }
+                var row=m.ForProvider(r.Provider);
+                row.Add(delta);
+                if(r.IsQuip)m.Quips.Add(delta);
+                if(!row.Valid() || !m.Quips.Valid())throw new Fault("请求记录需要重新核对。");
                 Write(Meter,Json().Serialize(m.Summed()));
                 r.Closed=true;return true;
             });

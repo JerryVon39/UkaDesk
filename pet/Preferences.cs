@@ -162,7 +162,7 @@ namespace UkagakaBangumi
             current=group("AI 陪伴");
             link("ai-chat","\uE8F2","和她聊聊","手动发送、停止、重新生成、清空上下文",OpenAiChat);
             link("ai-personas","\uE77B","人格管理","编辑人格卡、切换、试聊与导入导出",OpenAiPersonas);
-            link("ai-settings","\uE713","AI 设置","DeepSeek、OpenAI、API Key、思考强度与预算",OpenAiSettings);
+            link("ai-settings","\uE713","AI 设置","吐槽频率、聊天模型、API Key 与预算",OpenAiSettings);
             current=group("提醒与桌面");
             link("agents","\uE8BD","Agent 动态","Codex 和 dsh 的回复与等待提醒",OpenAgentCenter);
             link("notes","\uE70B","桌面便条","记录、查询与设置到期提醒",OpenNotes);

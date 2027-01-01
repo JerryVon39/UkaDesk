@@ -70,7 +70,7 @@ namespace UkagakaBangumi
         {
             if(Array.IndexOf(Efforts(model),effort)<0)
                 throw new AiProviderException("所选模型不支持这个思考档位。");
-            if(limit<256 || limit>8192)throw new AiProviderException("输出上限应在 256 至 8192 个 Token 之间。");
+            if(limit<128 || limit>8192)throw new AiProviderException("输出上限应在 128 至 8192 个 Token 之间。");
             if(messages==null || messages.Count==0 || messages.Count>64)
                 throw new AiProviderException("请检查消息数量或清空上下文后重试。");
             system=system??"";

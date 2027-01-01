@@ -33,11 +33,13 @@ namespace UkagakaBangumi
         void RefreshAiChat(){if(_aiChat!=null)_aiChat.Refresh();}
         void AiPersonaChanged()
         {
+            InvalidateQuip();
             if(_aiLine)DismissBubble();
             if(_aiChat!=null)_aiChat.Clear();
         }
         void EndAiChat()
         {
+            InvalidateQuip();
             if(_aiChat!=null)_aiChat.Window.Close();
             if(_aiLine)DismissBubble();
         }
@@ -53,7 +55,7 @@ namespace UkagakaBangumi
             var line=new Line(AiConversation.Preview(text),0).Styled(mood,false);
             line.Recorded=true;
             _showingAiLine=true;_localAiFallback=fallback;
-            try{PresentLine(line,true,null,false);return _aiLine;}
+            try{PresentLine(line,!_showingQuip,null,false);return _aiLine;}
             finally{_showingAiLine=false;_localAiFallback=false;}
         }
 
@@ -71,6 +73,7 @@ namespace UkagakaBangumi
             int revision;
             string currentKey, lastUsage;
             bool closed;
+            internal bool Occupied {get{return Window.IsActive || active!=null || input.Text.Length!=0;}}
 
             internal ChatView(PetWindow owner)
             {
@@ -241,7 +244,7 @@ namespace UkagakaBangumi
                 }catch(InvalidOperationException err){info.Text=err.Message;return;}
                 catch{info.Text="无法读取设置、人格卡或用量。未发送。";return;}
 
-                lastUsage=null;
+                pet.PauseForChat();lastUsage=null;
                 var cts=active=new CancellationTokenSource();
                 int operation=++revision,role=pet._roleRevision;
                 string owner=currentKey;

@@ -111,7 +111,12 @@ namespace UkagakaBangumi
             readonly AiStorage vault;
             readonly Window win;
             readonly AiOptions options;
-            readonly CheckBox enabled;
+            readonly CheckBox enabled,quipEnabled;
+            readonly TextBox interval,chance,stable,cooldown,daily,minChars,maxChars,quipTokens,quiet,rules;
+            readonly TextBlock quipStatus,quipUsage;
+            readonly Button preview;
+            readonly StackPanel quips;
+            readonly ScrollViewer scroll;
             readonly ComboBox model,strength,quipModel,quipStrength,shortcut;
             readonly TextBox count,budget,tokens;
             readonly TextBlock providerText,secretInfo,usage,status,modelId,forecast,reserved,legacy;
@@ -140,7 +145,7 @@ namespace UkagakaBangumi
                 win.Height=Math.Min(win.MaxHeight,758);win.MinHeight=Math.Min(win.MaxHeight,410);
                 win.SizeToContent=SizeToContent.Manual;
                 AiId(win,"settings");
-                var scroll=(ScrollViewer)win.Content;win.Content=null;
+                scroll=(ScrollViewer)win.Content;win.Content=null;
                 var root=new DockPanel();win.Content=root;
                 var head=new DockPanel{Margin=new Thickness(18,13,12,4)};
                 var foot=new StackPanel{Margin=new Thickness(18,2,18,8)};
@@ -151,16 +156,22 @@ namespace UkagakaBangumi
                 DockPanel.SetDock(cards,Dock.Right);
                 var go=pet.UtilityButton(head,"用量与预算","ai-go-usage",()=>scroll.ScrollToBottom());
                 DockPanel.SetDock(go,Dock.Right);
+                var jump=pet.UtilityButton(head,"吐槽频率","ai-go-quip",ShowQuips);
+                DockPanel.SetDock(jump,Dock.Right);
                 AiText(head,"AI 设置","settings-title",20,true);
-                enabled=new CheckBox{Content="启用 AI 聊天",IsChecked=options.Enabled,Margin=new Thickness(1,2,0,3)};
-                enabled.SetResourceReference(Control.ForegroundProperty,"UkaText");
-                AiId(enabled,"enable");body.Children.Add(enabled);
-                AiText(body,"仅发送和重新生成时提交人格与对话。不会截图、读取电脑活动或执行操作。",null,12);
+                var switches=new WrapPanel();
+                enabled=pet.CompanionOption(switches,"启用 AI 聊天","ai-enable",options.Enabled,delegate{});
+                enabled.Margin=new Thickness(1,5,25,5);
+                quipEnabled=pet.CompanionOption(switches,"启用主动吐槽","ai-quip-enable",options.QuipEnabled,delegate(bool on){
+                    if(status!=null)status.Text=on?"保存后开始按设定观察前台活动，并可能产生 API 费用。":"保存后停止自动观察与吐槽。";
+                    UpdatePreview();
+                });
+                body.Children.Add(switches);
+                AiText(body,"聊天仅在你发送时提交对话。主动吐槽开启后，会自动向所选模型发送人格、活动类别和前台停留时长。吐槽不带聊天记录、进程名、窗口标题、路径或截图。","quip-note",12);
 
                 var models=Card(body);
                 ModelRow(models,"聊天模型","聊天思考强度","",selection,out model,out strength);
-                ModelRow(models,"吐槽模型 · 预设","吐槽思考强度","quip-",quipSelection,out quipModel,out quipStrength);
-                AiText(models,"吐槽功能尚未启用。这里仅保存偏好，不会自动调用 API。","quip-note",12);
+                ModelRow(models,"吐槽模型","吐槽思考强度","quip-",quipSelection,out quipModel,out quipStrength);
                 model.SelectionChanged+=delegate{
                     if(model.SelectedIndex<0)return;
                     selection=model.SelectedIndex;
@@ -215,26 +226,62 @@ namespace UkagakaBangumi
                 access.Children.Add(controls);
                 AiText(access,"按当前 Windows 用户加密保存。测试只查询所选服务商的模型目录，不发送对话。",null,12);
 
+                quips=Card(body);
+                var quipHead=new DockPanel();quips.Children.Add(quipHead);
+                preview=pet.UtilityButton(quipHead,"试吐槽","ai-quip-preview",delegate{
+                    pet.PreviewQuip();Stats();
+                });
+                DockPanel.SetDock(preview,Dock.Right);
+                var review=pet.UtilityButton(quipHead,"本次记录","ai-quip-review",pet.OpenQuipReview);
+                DockPanel.SetDock(review,Dock.Right);
+                var defaults=pet.UtilityButton(quipHead,"默认频率","ai-quip-defaults",DefaultFrequency);
+                defaults.ToolTip="还原间隔、概率、每日上限、前台停留和重复冷却。点击保存后生效。";
+                DockPanel.SetDock(defaults,Dock.Right);
+                AiText(quipHead,"主动吐槽",null,15,true);
+                quipStatus=AiText(quips,"","quip-status",13,true);
+                AiText(quips,"试吐槽按已保存的设置真实调用 API。点击后请在 6 秒内切到目标应用，停留在桌宠不会请求。",null,12);
+                var controlsGrid=new UniformGrid{Columns=3};
+                interval=Input(controlsGrid,"间隔（秒）","quip-interval",options.QuipIntervalSeconds.ToString());
+                chance=Input(controlsGrid,"触发概率（%）","quip-chance",options.QuipChance.ToString());
+                daily=Input(controlsGrid,"每日上限（次）","quip-daily",options.QuipDailyLimit.ToString());
+                stable=Input(controlsGrid,"前台停留（秒）","quip-stable",options.QuipStableSeconds.ToString());
+                cooldown=Input(controlsGrid,"重复冷却（秒）","quip-cooldown",options.QuipCooldownSeconds.ToString());
+                quiet=Input(controlsGrid,"安静时段","quip-quiet",options.QuipQuiet);
+                quiet.ToolTip="例如 23:00-08:00，留空表示不限时段";
+                minChars=Input(controlsGrid,"最短（字）","quip-min",options.QuipMinChars.ToString());
+                maxChars=Input(controlsGrid,"最长（字）","quip-max",options.QuipMaxChars.ToString());
+                quipTokens=Input(controlsGrid,"输出上限（Token）","quip-tokens",options.QuipMaxTokens.ToString());
+                quips.Children.Add(controlsGrid);
+                AiText(quips,"间隔最短 30 秒。前台应用停留足够久才按概率尝试，概率为 0 暂停。冷却期间跳过同一应用。安静时段可跨夜，例如 23:00-08:00，留空不限。字数可设 4～120，输出上限 128～4096 Token，含思考。",null,12);
+                AiText(quips,"应用规则",null,13,true);
+                AiText(quips,"每行填进程名和间隔秒数。例如 chrome=0 禁用浏览器，code=300 每 5 分钟尝试一次。可带 .exe 后缀，最多 64 条。",null,12);
+                rules=ToolInput("ai-quip-rules","应用规则，每行一个进程名和间隔秒数",8192);
+                rules.AcceptsReturn=true;rules.VerticalContentAlignment=VerticalAlignment.Top;
+                rules.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+                rules.TextWrapping=TextWrapping.Wrap;rules.MinHeight=62;rules.MaxHeight=118;
+                rules.Text=options.QuipRules;quips.Children.Add(rules);
+
                 var limits=Card(body);
                 AiText(limits,"每日预算",null,15,true);
                 var cols=new UniformGrid{Columns=3};
                 count=Input(cols,"请求次数","limit-count",options.DailyRequests.ToString());
                 budget=Input(cols,"预算（美元）","limit-usd",options.DailyUsd.ToString("0.######",CultureInfo.InvariantCulture));
-                tokens=Input(cols,"单次输出上限","output-limit",options.MaxOutputTokens.ToString());
+                tokens=Input(cols,"聊天输出上限","output-limit",options.MaxOutputTokens.ToString());
                 limits.Children.Add(cols);
-                AiText(limits,"两家共用次数和预算，本机零点重置，任一设为 0 即暂停。输出上限为 256～8192 Token，含思考。",null,12);
+                AiText(limits,"聊天与吐槽共用总次数和预算，本机零点重置，任一设为 0 即暂停。聊天输出上限为 256～8192 Token，含思考。",null,12);
 
                 var stats=Card(body);
                 AiText(stats,"今日用量",null,15,true);
                 usage=AiText(stats,"","usage",13,true);
                 forecast=AiText(stats,"","usage-forecast",13,true);
                 reserved=AiText(stats,"","usage-reserved",12);
+                quipUsage=AiText(stats,"","usage-quips",12);
                 for(int i=0;i<providers.Length;i++){
                     breakdown[i]=AiText(stats,"","usage-"+providers[i],12);
                     breakdown[i].Margin=new Thickness(0,7,0,2);
                 }
                 legacy=AiText(stats,"","usage-legacy",12);
-                AiText(stats,"缓存命中已含在输入中。费用按参考单价估算，实际以服务商账单为准。",null,12);
+                AiText(stats,"吐槽已计入各模型和合计，缓存命中已含在输入中。参考费用按标准价或高峰价估算，实际以账单为准。",null,12);
 
                 var keys=new DockPanel{Margin=new Thickness(0,4,0,0)};
                 var label=AiText(keys,"聊天快捷键",null,13,true);label.Margin=new Thickness(0,6,13,4);DockPanel.SetDock(label,Dock.Left);
@@ -255,11 +302,47 @@ namespace UkagakaBangumi
                 };
                 win.Activated+=delegate{pet.SetPreferencePalette(win,new MenuPalette(pet,false,true));Stats();};
                 pet.BindAgentPanel(win,root);AiPrimary(save);
+                enabled.SetResourceReference(Control.ForegroundProperty,"UkaText");
+                quipEnabled.SetResourceReference(Control.ForegroundProperty,"UkaText");
                 forecast.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
+                quipStatus.SetResourceReference(TextBlock.ForegroundProperty,"UkaFocus");
+                foreach(var box in new[]{interval,chance,stable,cooldown,daily,minChars,maxChars,quipTokens,quiet,rules})
+                    box.TextChanged+=delegate{UpdatePreview();};
+                quipModel.SelectionChanged+=delegate{UpdatePreview();};
+                quipStrength.SelectionChanged+=delegate{UpdatePreview();};
                 ShowEffort(strength,selection,effort);ShowEffort(quipStrength,quipSelection,quipEffort);
                 ShowKey(selection);Stats();
-                if(enabled.IsChecked==true)status.Text="已启用。只在你发送时调用聊天模型。";
+                if(options.QuipEnabled)status.Text="主动吐槽已启用。点「吐槽频率」查看状态与设置。";
+                else if(options.Enabled)status.Text="聊天已启用，主动吐槽已关闭。";
                 if((options.ChatHotkey??"")!=pet._aiHotkey)status.Text="快捷键未能注册，请换一个字母。";
+            }
+            void DefaultFrequency()
+            {
+                var o=new AiOptions();
+                interval.Text=o.QuipIntervalSeconds.ToString();chance.Text=o.QuipChance.ToString();
+                daily.Text=o.QuipDailyLimit.ToString();stable.Text=o.QuipStableSeconds.ToString();
+                cooldown.Text=o.QuipCooldownSeconds.ToString();
+                status.Text="间隔、概率、每日上限、停留和冷却已恢复默认值，保存后生效。";
+            }
+            void ShowQuips()
+            {
+                scroll.UpdateLayout();
+                var card=(FrameworkElement)quips.Parent;
+                scroll.ScrollToVerticalOffset(Math.Max(0,scroll.VerticalOffset+card.TranslatePoint(new Point(0,0),scroll).Y-4));
+            }
+            void UpdatePreview()
+            {
+                if(preview==null)return;
+                bool ready=options.QuipEnabled && quipEnabled.IsChecked==true && saved[quipSelection] &&
+                    providers[quipSelection]==options.QuipProvider && !HasDraft(quipSelection) &&
+                    quipEffort[quipSelection]==(quipSelection==0?options.QuipDeepSeekEffort:options.QuipOpenAiEffort) &&
+                    interval.Text==options.QuipIntervalSeconds.ToString() && chance.Text==options.QuipChance.ToString() &&
+                    stable.Text==options.QuipStableSeconds.ToString() && cooldown.Text==options.QuipCooldownSeconds.ToString() &&
+                    daily.Text==options.QuipDailyLimit.ToString() && quipTokens.Text==options.QuipMaxTokens.ToString() &&
+                    minChars.Text==options.QuipMinChars.ToString() && maxChars.Text==options.QuipMaxChars.ToString() &&
+                    quiet.Text==options.QuipQuiet && rules.Text.Replace("\r\n","\n")==options.QuipRules.Replace("\r\n","\n");
+                preview.IsEnabled=ready;
+                preview.ToolTip=ready?"6 秒后按当前活动发起一次吐槽请求":"请先启用吐槽、保存设置并重新打开窗口。";
             }
             static StackPanel Card(Panel parent)
             {
@@ -319,11 +402,13 @@ namespace UkagakaBangumi
                     tab.SetResourceReference(Control.ForegroundProperty,active?"UkaFocus":"UkaText");
                     tab.SetResourceReference(Control.BorderBrushProperty,active?"UkaFocus":"UkaLine");
                 }
+                UpdatePreview();
                 providerText.Text=services[keySelection]+" API Key";
                 modelId.Text=keySelection==0?"api.deepseek.com":"api.openai.com";
                 secretInfo.Text=HasDraft(keySelection)?"尚未保存。测试连接将使用本次输入。":
                     saved[keySelection]?"已保存。留空沿用，输入新密钥可替换。":
-                    keySelection==selection?"聊天需填写当前服务商的密钥。":"此服务未用于聊天，可稍后填写密钥。";
+                    keySelection==selection?"聊天需填写当前服务商的密钥。":
+                    keySelection==quipSelection?"使用此模型吐槽前请先填写密钥。":"此服务未被选中，可稍后填写密钥。";
                 forget.IsEnabled=saved[keySelection];deleting=false;forget.Content="忘记密钥";
                 AutomationProperties.SetName(forget,"忘记密钥");
             }
@@ -339,6 +424,7 @@ namespace UkagakaBangumi
                 try{
                     var u=vault.Today();
                     usage.Text=Summary("今日合计",u,true);
+                    quipUsage.Text=Summary("其中主动吐槽",u.Quips);
                     forecast.Text=u.SettledRequests==(u.UnknownUsd>0?u.Legacy.SettledRequests:0)?
                         "收到可核算的用量后显示 30 天预测。":
                         "按今日已核算费用 × 30，预计 30 天 "+AiPrice(u.Projected30Usd);
@@ -350,9 +436,10 @@ namespace UkagakaBangumi
                     legacy.Text=Summary("旧版 · 未分模型",u.Legacy);
                 }catch{
                     usage.Text="今日用量暂不可用。";
-                    forecast.Text=reserved.Text=legacy.Text="";
+                    forecast.Text=reserved.Text=legacy.Text=quipUsage.Text="";
                     foreach(var line in breakdown)line.Text="";
                 }
+                quipStatus.Text=pet.QuipStatus();
             }
             void CancelProbe()
             {
@@ -394,8 +481,14 @@ namespace UkagakaBangumi
                     CancelProbe();
                     string id=providers[keySelection];vault.ClearKey(id);saved[keySelection]=false;
                     if(id==options.Provider)pet.AiPersonaChanged();
+                    pet.ResetQuips();Stats();
                     UpdateKeys();status.Text=services[keySelection]+" 已保存的密钥已移除。";
                 }catch{status.Text="无法移除本机密钥。";}
+            }
+            static int Number(TextBox field)
+            {
+                int parsed;
+                return Int32.TryParse(field.Text.Trim(),NumberStyles.None,CultureInfo.InvariantCulture,out parsed)?parsed:-1;
             }
             void Save()
             {
@@ -405,6 +498,16 @@ namespace UkagakaBangumi
                    !Int32.TryParse(tokens.Text,out output)||output<256||output>8192)
                 {status.Text="请检查额度。次数和美元预算为 0～10000，输出上限为 256～8192。";count.BringIntoView();return;}
                 string id=providers[selection],next=letters[Math.Max(0,shortcut.SelectedIndex)];
+                var nextOptions=new AiOptions{Enabled=enabled.IsChecked==true,Provider=id,DeepSeekEffort=effort[0],OpenAiEffort=effort[1],
+                    QuipEnabled=quipEnabled.IsChecked==true,QuipProvider=providers[quipSelection],
+                    QuipDeepSeekEffort=quipEffort[0],QuipOpenAiEffort=quipEffort[1],
+                    QuipIntervalSeconds=Number(interval),QuipChance=Number(chance),QuipDailyLimit=Number(daily),
+                    QuipStableSeconds=Number(stable),QuipCooldownSeconds=Number(cooldown),
+                    QuipMinChars=Number(minChars),QuipMaxChars=Number(maxChars),QuipMaxTokens=Number(quipTokens),
+                    QuipQuiet=quiet.Text.Trim(),QuipRules=rules.Text.Trim(),
+                    DailyRequests=times,DailyUsd=cost,MaxOutputTokens=output,ChatHotkey=next};
+                try{AiStorage.ValidateQuip(nextOptions);}
+                catch(InvalidOperationException e){ShowQuips();status.Text=e.Message;return;}
                 for(int i=0;i<providers.Length;i++){
                     if(!HasDraft(i))continue;
                     try{AiStorage.ValidateKey(drafts[i].Password.Trim());}
@@ -413,15 +516,14 @@ namespace UkagakaBangumi
                 try{
                     if(enabled.IsChecked==true && !HasDraft(selection) && !vault.HasKey(id))
                     {ShowKey(selection);status.Text="启用聊天前请填写 "+services[selection]+" 的 API Key。";drafts[selection].BringIntoView();return;}
+                    if(nextOptions.QuipEnabled && !HasDraft(quipSelection) && !vault.HasKey(nextOptions.QuipProvider))
+                    {ShowKey(quipSelection);status.Text="启用吐槽前请填写 "+services[quipSelection]+" 的 API Key。";drafts[quipSelection].BringIntoView();return;}
                 }catch{status.Text="本机密钥无法读取。请先核对设置。";return;}
                 var handle=new WindowInteropHelper(pet).Handle;
                 string old=pet._aiHotkey;
                 if(!pet.TryAiShortcut(handle,next)){status.Text="快捷键已被占用，请换一个字母。";shortcut.BringIntoView();return;}
                 try{
                     CancelProbe();
-                    var nextOptions=new AiOptions{Enabled=enabled.IsChecked==true,Provider=id,DeepSeekEffort=effort[0],OpenAiEffort=effort[1],
-                        QuipProvider=providers[quipSelection],QuipDeepSeekEffort=quipEffort[0],QuipOpenAiEffort=quipEffort[1],
-                        DailyRequests=times,DailyUsd=cost,MaxOutputTokens=output,ChatHotkey=next};
                     for(int i=0;i<providers.Length;i++){
                         if(!HasDraft(i))continue;
                         vault.SetKey(providers[i],drafts[i].Password.Trim());
@@ -429,6 +531,7 @@ namespace UkagakaBangumi
                         if(providers[i]==options.Provider)pet.AiPersonaChanged();
                     }
                     vault.Save(nextOptions);
+                    pet.ResetQuips();
                     if(id!=options.Provider || !nextOptions.Enabled)pet.AiPersonaChanged();
                     pet.RefreshAiChat();
                     win.Close();

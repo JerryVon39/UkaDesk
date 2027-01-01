@@ -48,7 +48,7 @@ static class StorageTest
         var opt=a.Load();
         Check(opt.Enabled && opt.Provider=="openai" && opt.DeepSeekEffort=="high" && opt.OpenAiEffort=="xhigh" &&
             opt.ChatHotkey=="B" && opt.MaxOutputTokens==512 && opt.DailyRequests==5 && opt.DailyUsd==0.50m &&
-            opt.QuipProvider=="deepseek" && opt.QuipDeepSeekEffort=="none" && opt.QuipOpenAiEffort=="low",
+            opt.QuipProvider=="openai" && !opt.QuipEnabled && opt.QuipDeepSeekEffort=="none" && opt.QuipOpenAiEffort=="medium",
             "legacy preferences and safe independent quip defaults");
         string date=day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
         Fixture(dir,"usage",new {Day=date,Requests=2,EstimatedRequests=0,InputTokens=470,OutputTokens=65,
@@ -99,6 +99,82 @@ static class StorageTest
         Fixture(dir,"usage",m);
         Reject(()=>a.Reserve("deepseek",1,1),"inconsistent breakdown blocks further requests");
     }
+    static void Quips(string dir,AiStorage a)
+    {
+        Fixture(dir,"options",new { Enabled=true,Provider="openai",DeepSeekEffort="max",OpenAiEffort="high",
+            QuipProvider="deepseek",QuipDeepSeekEffort="low",QuipOpenAiEffort="medium",
+            ChatHotkey="K",MaxOutputTokens=2048,DailyRequests=6,DailyUsd=1m });
+        var old=a.Load();
+        Check(old.Enabled && !old.QuipEnabled && old.QuipProvider=="deepseek" && old.QuipDeepSeekEffort=="low" &&
+            old.QuipOpenAiEffort=="medium" && old.QuipDailyLimit==20 && old.ChatHotkey=="K","v0.95.1 quip preference kept without automatic opt-in");
+        Fixture(dir,"usage",new {Day=day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
+            Requests=1,EstimatedRequests=0,InputTokens=160,OutputTokens=19,CostUsd=0.00204m,
+            DeepSeek=new AiUsageRow(),OpenAi=new AiUsageRow{Requests=1,InputTokens=160,OutputTokens=19,CostUsd=0.00204m},Legacy=new AiUsageRow()});
+        Check(a.Today().Quips.Requests==0 && a.Today().OpenAi.InputTokens==160,"v0.95.1 provider totals stay separate from quips");
+        Reject(()=>a.ReserveQuip("deepseek",1,1),"chat permission cannot authorize a quip");
+        foreach(var change in new Action<AiOptions>[]{
+            o=>o.QuipChance=-1,o=>o.QuipChance=101,o=>o.QuipIntervalSeconds=29,o=>o.QuipIntervalSeconds=86401,
+            o=>o.QuipStableSeconds=4,o=>o.QuipStableSeconds=3601,o=>o.QuipCooldownSeconds=-1,o=>o.QuipCooldownSeconds=86401,
+            o=>o.QuipDailyLimit=-1,o=>o.QuipDailyLimit=1001,o=>o.QuipMinChars=3,o=>o.QuipMaxChars=121,
+            o=>o.QuipMinChars=50,o=>o.QuipMaxTokens=127,o=>o.QuipMaxTokens=4097,
+            o=>o.QuipRules="editor=30\neditor.exe=0",o=>o.QuipRules="browser=29",o=>o.QuipQuiet="25:00-08:00"
+        }){
+            var draft=a.Load();change(draft);
+            Reject(()=>a.Save(draft),"invalid quip preference blocked before save");
+        }
+        old.Enabled=false;old.QuipEnabled=true;old.QuipChance=100;old.QuipIntervalSeconds=30;
+        old.QuipStableSeconds=5;old.QuipCooldownSeconds=0;old.QuipDailyLimit=2;
+        old.QuipMinChars=4;old.QuipMaxChars=120;old.QuipMaxTokens=4096;
+        old.QuipQuiet="23:00-08:00";old.QuipRules="chrome=0\r\ncode.exe=300";
+        a.Save(old);var q=New().Load();
+        Check(q.QuipEnabled && q.QuipStableSeconds==5 && q.QuipIntervalSeconds==30 && q.QuipCooldownSeconds==0 &&
+            q.QuipChance==100 && q.QuipDailyLimit==2 && q.QuipMinChars==4 && q.QuipMaxChars==120 && q.QuipMaxTokens==4096 &&
+            q.QuipRules==old.QuipRules && q.QuipQuiet==old.QuipQuiet,"independent quip settings and app rules round trip");
+        Reject(()=>a.Reserve("openai",10,1),"quip permission cannot authorize chat");
+        Reject(()=>a.ReserveQuip("openai",10,1),"changed quip provider");
+        Reject(()=>a.ReserveQuip("deepseek",10,4097),"quip token limit");
+        var first=a.ReserveQuip("deepseek",800,3000);
+        var refund=a.ReserveQuip("deepseek",800,80);
+        Reject(()=>a.ReserveQuip("deepseek",800,80),"daily quip limit enforced for in-flight calls");
+        var m=New().Today();
+        Check(m.Quips.EstimatedRequests==2 && m.Quips.ReservedUsd==first.Amount+refund.Amount &&
+            m.Quips.SettledUsd==0 && m.DeepSeek.Requests==2 && m.Requests==3 &&
+            m.ReservedUsd==m.Quips.ReservedUsd,"pending quips counted once across provider and total");
+        a.Release(refund);a.Release(refund);
+        Check(a.Today().Requests==2 && a.Today().Quips.Requests==1 && a.Today().Quips.EstimatedRequests==1,
+            "refund only unsent quip once");
+        q.Enabled=true;q.QuipProvider="openai";a.Save(q);
+        var chat=a.Reserve("openai",500,100);
+        var second=a.ReserveQuip("openai",800,150);
+        a.Finish(chat,320,30,100);
+        a.Finish(first,640,80,512);a.Finish(first,1,1,0);
+        a.Finish(second,440,40,160);m=New().Today();
+        decimal total=AiStorage.Estimate("deepseek",640,80,512)+AiStorage.Estimate("openai",440,40,160);
+        Check(m.Quips.Requests==2 && m.Quips.InputTokens==1080 && m.Quips.CachedTokens==672 &&
+            m.Quips.OutputTokens==120 && m.Quips.SettledUsd==total && m.Quips.ReservedUsd==0 &&
+            m.OpenAi.Requests==3 && m.DeepSeek.Requests==1 && m.Requests==4 &&
+            m.CostUsd==total+0.00204m+AiStorage.Estimate("openai",320,30,100),"cross-provider quips are a subset, never counted twice");
+        Reject(()=>a.ReserveQuip("openai",2,1),"daily quip limit survives provider change");
+        var extra=a.Reserve("openai",2,1);a.Release(extra);
+        q.DailyRequests=4;q.QuipDailyLimit=20;a.Save(q);
+        Reject(()=>a.ReserveQuip("openai",2,1),"quips respect aggregate request cap");
+        q.DailyRequests=10;q.DailyUsd=0;a.Save(q);
+        Reject(()=>a.ReserveQuip("openai",2,1),"quips respect aggregate cost cap");
+        q.DailyUsd=1m;q.QuipDailyLimit=0;a.Save(q);
+        Reject(()=>a.ReserveQuip("openai",2,1),"zero quip limit");
+        q.QuipDailyLimit=3;a.Save(q);
+        int counted=0;
+        Parallel.For(0,10,i=>{try{New().ReserveQuip("openai",10,1);Interlocked.Increment(ref counted);}catch(InvalidOperationException){}});
+        Check(counted==1 && a.Today().Quips.EstimatedRequests==1,"competing quips cannot evade the daily limit");
+        day=day.AddDays(1);
+        Check(a.Today().Quips.Requests==0 && a.Today().Quips.CostUsd==0,"new local day resets quip counters");
+        var unknown=a.ReserveQuip("openai",10,1);a.Finish(unknown,-1,-1,0);a.Release(unknown);
+        m=a.Today();
+        Check(m.Quips.EstimatedRequests==1 && m.Quips.ReservedUsd==unknown.Amount && m.Quips.SettledUsd==0,
+            "unknown quip usage remains reserved");
+        m.Quips.EstimatedRequests++;m.Quips.Requests++;Fixture(dir,"usage",m);
+        Reject(()=>a.ReserveQuip("openai",10,1),"impossible quip subset blocks calls");
+    }
     static void Test()
     {
         Environment.SetEnvironmentVariable("QA_OUT","not-absolute");
@@ -110,8 +186,12 @@ static class StorageTest
         Check(!options.Enabled && options.Provider=="deepseek" && options.DeepSeekEffort=="low" &&
             options.OpenAiEffort=="medium" && options.ChatHotkey=="" && options.MaxOutputTokens==2048 &&
             options.DailyRequests==50 && options.DailyUsd==1m,"safe defaults");
-        Check(options.QuipProvider=="deepseek" && options.QuipDeepSeekEffort=="none" && options.QuipOpenAiEffort=="low",
-            "separate quip choices default to non-thinking Flash");
+        Check(!options.QuipEnabled && options.QuipProvider=="openai" && options.QuipDeepSeekEffort=="none" && options.QuipOpenAiEffort=="medium",
+            "automatic speech requires opt-in and defaults to GPT medium");
+        Check(options.QuipIntervalSeconds==600 && options.QuipStableSeconds==90 && options.QuipChance==70 &&
+            options.QuipCooldownSeconds==1200 && options.QuipDailyLimit==20 && options.QuipMinChars==15 &&
+            options.QuipMaxChars==45 && options.QuipMaxTokens==512 && options.QuipQuiet=="" && options.QuipRules=="",
+            "default cadence and prompt limits");
         Check(!a.HasKey("deepseek") && a.GetKey("deepseek")==null,"starts empty");
         Check(a.Today().Requests==0 && !Directory.Exists(Path.Combine(scratch,"isolated-ai")),"read-only first boot leaves the vault absent");
         Reject(()=>a.SetKey("../other",Secret),"invalid provider");
@@ -217,6 +297,7 @@ static class StorageTest
         Check(counted==7 && New().Today().Requests==7,"parallel reservation limit across multiple windows");
         Check(a.Today().OpenAi.EstimatedRequests==7 && a.Today().SettledUsd==0,"parallel budgets preserve provider totals");
         Compatibility(owner,a);
+        Quips(owner,a);
         string usage=Path.Combine(owner,"usage.bin");
         File.WriteAllBytes(usage,new byte[]{1,2,3});
         Reject(()=>a.Reserve("openai",1,1),"damaged budget stops calls");

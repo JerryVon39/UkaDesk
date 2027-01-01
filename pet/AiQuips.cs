@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace UkagakaBangumi
+{
+    public partial class PetWindow
+    {
+        // Only this opt-in timer samples the foreground for AI. The single
+        // outstanding task owns its reservation until the provider settles it.
+        AiOptions _quipOptions;
+        AiActivity _activity;
+        DispatcherTimer _quipTimer;
+        Func<string> _quipForeground=AiActivity.Foreground;
+        CancellationTokenSource _quipRequest;
+        DateTime _previewAt, _quipRetry, _quipAfterChat;
+        string _quipNote;
+        int _quipErrors;
+        bool _quipInvalid, _showingQuip;
+        readonly List<string> _recentQuips=new List<string>();
+        readonly List<string> _quipReviews=new List<string>();
+        Window _quipReview;
+
+        string QuipStatus()
+        {
+            if(_previewAt!=default(DateTime))return "请切到目标应用，6 秒后尝试一次。";
+            if(_quipRequest!=null)return "正在生成，切换应用将放弃本条气泡。";
+            string current=_activity==null?null:_activity.Status;
+            if(_quipOptions==null || !_quipOptions.QuipEnabled)return _quipNote??"主动吐槽已关闭。";
+            if(DateTime.Now<_quipRetry)return _quipNote;
+            return String.IsNullOrEmpty(current)?(_quipNote??"等待前台活动。"):
+                String.IsNullOrEmpty(_quipNote)?current:current+"  ·  "+_quipNote;
+        }
+
+        void StopQuips()
+        {
+            if(_quipTimer!=null)_quipTimer.Stop();
+            _previewAt=default(DateTime);
+            _activity=null;_quipOptions=null;
+            _quipInvalid=true;
+            if(_quipRequest!=null)_quipRequest.Cancel();
+        }
+        void ResetQuips()
+        {
+            StopQuips();
+            _quipRetry=DateTime.MinValue;_quipErrors=0;_quipNote=null;
+            if(_closing || _selfTest)return;
+            try{
+                var options=AiVault.Load();
+                if(!options.QuipEnabled)return;
+                if(!AiVault.HasKey(options.QuipProvider)){_quipNote="请先在 AI 设置中填写吐槽模型的密钥。";return;}
+                _quipOptions=options;_activity=new AiActivity();
+                if(_quipTimer==null){
+                    _quipTimer=new DispatcherTimer(DispatcherPriority.Background);
+                    _quipTimer.Interval=TimeSpan.FromSeconds(3);
+                    _quipTimer.Tick+=delegate{TickQuips();};
+                }
+                _quipTimer.Start();
+            }catch{StopQuips();_quipNote="无法读取 AI 设置，已暂停吐槽。";}
+        }
+        void PreviewQuip()
+        {
+            if(_quipOptions==null || _quipRequest!=null || _previewAt!=default(DateTime))return;
+            _previewAt=DateTime.Now.AddSeconds(6);
+            _quipTimer.Stop();_quipTimer.Start();
+        }
+        void InvalidateQuip()
+        {
+            _quipInvalid=true;
+            _previewAt=default(DateTime);
+        }
+        void PauseForChat()
+        {
+            InvalidateQuip();
+            _quipAfterChat=DateTime.Now.AddMinutes(2);
+        }
+
+        // Foreground observations and the chat transcript are separate. Never
+        // wake a hidden pet, interrupt a reader or take an Agent notification's slot.
+        bool QuipAvailable(bool preview)
+        {
+            return !_closing && !_selfTest && IsVisible && !_userHidden && !_autoHidden &&
+                WindowState!=WindowState.Minimized && _screenBlock==null && !AmbientDialogueQuiet &&
+                !_dragging && !IsHeld && !DeskMenuOpen && !PanelOpen && !CompanionReading &&
+                !BubbleReading && _seq==null && _speechPrompt==null && !_agentLineVisible &&
+                _pendingAgentAlerts.Count==0 && _pendingReminders.Count==0 &&
+                (_aiChat==null || !_aiChat.Occupied) &&
+                (preview || DateTime.Now>=_quipAfterChat);
+        }
+        void TickQuips()
+        {
+            var o=_quipOptions;
+            if(o==null || _activity==null || _closing)return;
+            try{
+                var now=DateTime.Now;
+                if(_quipRequest!=null){
+                    if(!_quipInvalid && !_activity.Current(o,_quipForeground(),now))_quipInvalid=true;
+                    return;
+                }
+                bool preview=_previewAt!=default(DateTime);
+                if(preview){
+                    if(now<_previewAt)return;
+                    bool late=(now-_previewAt).TotalSeconds>6;
+                    _previewAt=default(DateTime);
+                    if(late){_quipNote="预览过期，请重新尝试。";RefreshQuipStatus();return;}
+                }else if(now<_quipRetry)return;
+                string category;int seconds;
+                bool ready=QuipAvailable(preview);
+                string exe=_screenBlock==null && !_userHidden && !_autoHidden && !AmbientQuiet ? _quipForeground():null;
+                if(!_activity.Tick(o,exe,now,ready,preview,out category,out seconds)){
+                    if(preview){_quipNote="本次未请求。"+_activity.Status;RefreshQuipStatus();}
+                    return;
+                }
+                GenerateQuip(o,category,seconds,preview);
+            }catch{_quipNote="当前活动暂不可用，本轮跳过。";}
+        }
+
+        void RefreshQuipStatus()
+        {
+            try{if(!_closing && _refreshAiUsage!=null)_refreshAiUsage();}catch{}
+        }
+        async void GenerateQuip(AiOptions o,string category,int seconds,bool preview)
+        {
+            var cts=_quipRequest=new CancellationTokenSource();
+            cts.CancelAfter(60000);_quipInvalid=false;
+            var revision=_roleRevision;
+            string provider=o.QuipProvider;
+            string outcome="未发送",visible=null,usage=null;
+            AiReply reply=null;AiReservation ticket=null;bool sent=false;
+            var clock=Stopwatch.StartNew();
+            try{
+                string persona=AiPersonaKey();
+                string prompt=AiQuipText.Prompt(AiPersonaPrompt(),o.QuipMinChars,o.QuipMaxChars);
+                var messages=new List<AiMessage>{new AiMessage("user",AiQuipText.Facts(category,seconds))};
+                string key=AiVault.GetKey(provider);
+                if(String.IsNullOrEmpty(key))throw new InvalidOperationException("请为吐槽模型填写密钥。");
+                if(AiConversation.ContainsSecret(prompt)||prompt.Contains(key))throw new InvalidOperationException("请检查人格中的敏感内容。");
+                if(!_activity.Current(o,_quipForeground(),DateTime.Now)){outcome="前台已切换，未发送";return;}
+                ticket=AiVault.ReserveQuip(provider,AiConversation.Bound(prompt,messages),o.QuipMaxTokens);
+                string effort=provider=="openai"?o.QuipOpenAiEffort:o.QuipDeepSeekEffort;
+                var pending=AiProvider.ChatAsync(AiModel(provider),key,effort,prompt,messages,null,cts.Token,o.QuipMaxTokens);
+                sent=true;
+                reply=await pending;
+                if(_quipInvalid || o!=_quipOptions || _closing || cts.IsCancellationRequested ||
+                   revision!=_roleRevision || !_activity.Current(o,_quipForeground(),DateTime.Now) ||
+                   !QuipAvailable(preview) || AiPersonaKey()!=persona){
+                    outcome="场景已变，未显示";return;
+                }
+                _quipErrors=0;_quipRetry=DateTime.MinValue;
+                string text,mood;
+                if(reply.Text.Trim()=="[SKIP]"){outcome="角色选择安静";return;}
+                if(reply.Text.Contains(key)|| !AiQuipText.Accept(reply.Text,category,seconds,o.QuipMinChars,o.QuipMaxChars,_recentQuips,out text,out mood)){
+                    outcome="内容重复或不符合规则，已过滤";return;
+                }
+                _speakingChatter=true;_showingQuip=true;
+                try{
+                    if(!SayAi(text,mood)){outcome="气泡正忙，未显示";return;}
+                }finally{_speakingChatter=false;_showingQuip=false;}
+                visible=text;outcome="已显示";
+                _lastIdleSay=DateTime.Now;ScheduleIdleTalk();
+                _recentQuips.Add(text);
+                if(_recentQuips.Count>12)_recentQuips.RemoveAt(0);
+            }
+            catch(OperationCanceledException){outcome="已取消或超时";}
+            catch(AiProviderException ex){outcome=ex.Message;}
+            catch(InvalidOperationException ex){outcome=ticket==null?ex.Message:"服务暂不可用";}
+            catch{outcome="生成失败";}
+            finally{
+                if(ticket!=null){
+                    try{
+                        if(!sent)AiVault.Release(ticket);
+                        else if(reply!=null && reply.HasUsage){
+                            AiVault.Finish(ticket,reply.InputTokens,reply.OutputTokens,reply.CachedTokens);
+                            usage="输入 "+reply.InputTokens+" / 输出 "+reply.OutputTokens+" Token  ·  约 "+
+                                AiPrice(AiStorage.Estimate(provider,reply.InputTokens,reply.OutputTokens,reply.CachedTokens));
+                        }else{AiVault.Finish(ticket,-1,-1,0);usage="用量未确认，保留预估额度";}
+                    }catch{usage="用量核对失败，请查看预算";}
+                }
+                _quipRequest=null;cts.Dispose();
+                if(!_closing && o==_quipOptions){
+                    if(reply==null){
+                        _quipErrors++;
+                        _quipRetry=DateTime.Now.AddMinutes(Math.Min(60,5*_quipErrors));
+                    }
+                    _quipNote=DateTime.Now.ToString("HH:mm:ss")+" "+outcome;
+                    if(sent){
+                        _quipReviews.Insert(0,_quipNote+"  ·  "+(preview?"试吐槽":"自动")+"  ·  "+category+
+                            "\n"+AiTitle(provider)+"  ·  "+clock.Elapsed.TotalSeconds.ToString("0.0")+" 秒"+
+                            (visible==null?"":"\n"+visible)+(usage==null?"":"\n"+usage));
+                        if(_quipReviews.Count>5)_quipReviews.RemoveAt(5);
+                    }
+                    RefreshQuipStatus();
+                }
+            }
+        }
+
+        void OpenQuipReview()
+        {
+            if(_quipReview!=null){BringUtilityForward(_quipReview);return;}
+            StackPanel list;
+            var win=_quipReview=UtilityWindow("UkaDesk · 本次吐槽记录",out list);
+            AiId(win,"quip-history");win.Width=515;
+            AiText(list,"本次吐槽记录","quip-history-title",19,true);
+            AiText(list,"最多显示最近 5 次调用，退出后清空。只记录已经显示的正文。",null,12);
+            Action refresh=delegate{
+                while(list.Children.Count>3)list.Children.RemoveAt(3);
+                if(_quipReviews.Count==0)AiText(list,"本次启动后还没有调用。",null);
+                foreach(string item in _quipReviews){
+                    var p=new StackPanel();
+                    AiText(p,item,null,13);
+                    var box=ToolCard(p,10);box.Margin=new Thickness(0,5,0,3);
+                    list.Children.Add(box);
+                }
+                BindPreferenceBrushes(list);
+            };
+            var buttons=new WrapPanel();list.Children.Add(buttons);
+            UtilityButton(buttons,"刷新","ai-quip-refresh",refresh);
+            UtilityButton(buttons,"关闭","ai-quip-close",win.Close);
+            BindAgentPanel(win,list);
+            win.Closed+=delegate{_quipReview=null;};
+            win.Activated+=delegate{refresh();};
+            refresh();win.Show();
+        }
+    }
+}

@@ -13,9 +13,9 @@ foreach($name in 'TEMP','TMP','TMPDIR','CODEX_PROJECT_TEMP','QA_OUT'){
 try{
     $env:CODEX_PROJECT_TEMP=$root
     $env:QA_OUT=$env:TEMP=$env:TMP=$env:TMPDIR=$qa
-    foreach($suite in 'Provider','Storage','Persona','Conversation'){
+    foreach($suite in 'Provider','Storage','Persona','Conversation','Activity','QuipText'){
         $exe=Join-Path $qa ($suite+'Test.exe')
-        & "$fw\csc.exe" /nologo /langversion:5 /codepage:65001 /platform:x64 /r:System.Net.Http.dll /r:System.Security.dll /r:System.Web.Extensions.dll "/out:$exe" "$src\AiProvider.cs" "$src\AiConversation.cs" "$src\AiStorage.cs" "$src\AiPersonaStore.cs" "$PSScriptRoot\$($suite)Test.cs"
+        & "$fw\csc.exe" /nologo /langversion:5 /codepage:65001 /platform:x64 /r:System.Net.Http.dll /r:System.Security.dll /r:System.Web.Extensions.dll "/out:$exe" "$src\AiProvider.cs" "$src\AiConversation.cs" "$src\AiStorage.cs" "$src\AiPersonaStore.cs" "$src\AiActivity.cs" "$src\AiQuipText.cs" "$PSScriptRoot\$($suite)Test.cs"
         if($LASTEXITCODE){throw "Build failed for $suite"}
         & $exe
         if($LASTEXITCODE){throw "Test failed for $suite"}

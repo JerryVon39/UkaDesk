@@ -77,11 +77,82 @@ class DesktopTest
         bool deep=address.StartsWith("https://api.deepseek.com/");
         body=payload;url=address;
         if(payload==null)return new Feed("{\"data\":[{\"id\":\""+(deep?"deepseek-flash":"gpt-6.3-astra")+"\"}]}");
+        if(quipReply!=null)return new Feed("data: {\"type\":\"response.output_text.delta\",\"delta\":\""+quipReply+"\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":42,\"output_tokens\":8}}}\n\n");
         if(broken)return new Feed("data: NOT_JSON\n\n");
         if(!deep)return new Feed("data: {\"type\":\"response.output_text.delta\",\"delta\":\"[calm]星星还亮着。\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":42,\"output_tokens\":8}}}\n\n");
         return new Feed("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"PRIVATE_THINKING\",\"content\":\"[smile]邻座，\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"今天的放映结束啦。\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":11}}\n\ndata: [DONE]\n\n");
     }
     static void Write(string value){Get<TextBox>(Chat,"ai-input").Text=value;}
+    static string quipReply,activeApp="code";
+    static bool Quipping{get{return P("_quipRequest")!=null;}}
+    static void Due()
+    {
+        var schedule=P("_activity");
+        Call("TickQuips");
+        foreach(string field in new[]{"attempt","since"})
+            schedule.GetType().GetField(field,F).SetValue(schedule,DateTime.Now.AddMinutes(-2));
+        Call("TickQuips");
+    }
+    static async Task QuipChecks()
+    {
+        int prior=calls;
+        Tap(Chat,"ai-settings-open");
+        Tap(Options,"ai-go-quip");await Task.Delay(150);
+        Check(!Get<CheckBox>(Options,"ai-quip-enable").IsChecked.Value && P("_activity")==null,"no sampling before opt in");
+        Check(Get<TextBox>(Options,"ai-quip-interval").Text=="600" && Get<TextBox>(Options,"ai-quip-daily").Text=="20","fresh frequency defaults");
+        Shot(Options,"defaults");
+        Get<CheckBox>(Options,"ai-quip-enable").IsChecked=true;
+        Get<TextBox>(Options,"ai-quip-interval").Text="30";
+        Get<TextBox>(Options,"ai-quip-cooldown").Text="0";
+        Get<TextBox>(Options,"ai-quip-stable").Text="5";
+        Get<TextBox>(Options,"ai-quip-chance").Text="100";
+        Get<TextBox>(Options,"ai-quip-rules").Text="chrome=0";
+        Get<TextBox>(Options,"ai-quip-daily").Text="4";
+        Get<ComboBox>(Options,"ai-quip-effort").SelectedIndex=1;
+        Tap(Options,"ai-save");
+        Check(Options==null && P("_activity")!=null && calls==prior,"saving enabled starts schedule without request");
+        Tap(Chat,"ai-settings-open");Tap(Options,"ai-go-quip");await Task.Delay(120);
+        Shot(Options,"quips");
+        Check(Get<Button>(Options,"ai-quip-preview").IsEnabled,"test button only ready for saved preferences");
+        Tap(Options,"ai-cancel");Chat.Close();Call("DismissBubble");
+        ((DispatcherTimer)P("_quipTimer")).Stop();
+        Set("_quipForeground",new Func<string>(()=>activeApp));
+        Set("_quipAfterChat",DateTime.MinValue);
+        activeApp="chrome";Due();Check(calls==prior && !Quipping,"app rule suppresses IO");
+        activeApp="code";Set("_userHidden",true);Due();Check(calls==prior && !Quipping,"hidden portrait prevents requests");
+        Set("_userHidden",false);Set("_quietUntil",(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds+90);
+        Due();Check(calls==prior && !Quipping,"temporary quiet suppresses IO");Set("_quietUntil",0L);
+        quipReply="[smile]趁着这点空档，我替你把晚风留在窗边。";
+        Due();Check(Quipping,"schedule reached provider: "+Call("QuipStatus"));
+        Call("TickQuips");
+        await Wait(()=>!Quipping,"quip settles");
+        Check(calls==prior+1 && body.Contains("编程开发") && body.Contains("medium") && !body.Contains("再见。") && !body.Contains("放映结束") && !body.Contains(Fake),"only safe facts and voice, one request at a time");
+        Check((bool)P("_aiLine") && (bool)P("_bubbleIsChatter") && ((TextBlock)P("_bubbleHeading")).Text.Contains("吐槽") && ((string)P("_full")).Contains("晚风"),"native quip and heading");
+        await Wait(()=>P("_typer")==null || !((DispatcherTimer)P("_typer")).IsEnabled,"quip completes in balloon");
+        Shot(pet,"quip-bubble");Call("DismissBubble");
+        Due();await Wait(()=>!Quipping,"same reply settles");
+        Check(calls==prior+2 && !(bool)P("_aiLine") && ((string)Call("QuipStatus")).Contains("过滤"),"repeated line suppressed");
+        quipReply="[SKIP]";Due();await Wait(()=>!Quipping,"silent response settles");
+        Check(calls==prior+3 && !(bool)P("_aiLine") && ((string)Call("QuipStatus")).Contains("安静"),"model may abstain");
+        quipReply="[think]等桌上的茶凉了，记得给自己留个空位。";
+        Due();activeApp="notepad";Call("TickQuips");activeApp="code";
+        await Wait(()=>!Quipping,"changed activity settles");
+        Check(calls==prior+4 && !(bool)P("_aiLine") && ((string)Call("QuipStatus")).Contains("场景"),"no stale bubble even when original foreground returns");
+        Due();Check(calls==prior+4 && !Quipping && ((string)Call("QuipStatus")).Contains("上限"),"independent cap before IO");
+        Call("OpenAiSettings");Tap(Options,"ai-go-usage");await Task.Delay(120);
+        Check(Get<TextBlock>(Options,"ai-usage-quips").Text.Contains("168"),"silent filtered and stale usage counted exactly once");
+        Shot(Options,"usage");Tap(Options,"ai-go-quip");await Task.Delay(110);Tap(Options,"ai-quip-review");
+        var review=(Window)P("_quipReview");Shot(review,"review");review.Close();
+        Check(((IList)P("_quipReviews")).Count==4 && !((IEnumerable)P("_recentLines")).Cast<string>().Any(v=>v.Contains("晚风留在窗边")),"in-memory results only");
+        Tap(Options,"ai-quip-defaults");
+        Check(Get<TextBox>(Options,"ai-quip-interval").Text=="600" && Get<TextBox>(Options,"ai-quip-stable").Text=="90" &&
+              Get<TextBox>(Options,"ai-quip-daily").Text=="20" && Get<TextBox>(Options,"ai-quip-chance").Text=="70" &&
+              Get<TextBox>(Options,"ai-quip-cooldown").Text=="1200" && Get<TextBox>(Options,"ai-quip-rules").Text=="chrome=0",
+              "default frequency preserves app rules");
+        Get<CheckBox>(Options,"ai-quip-enable").IsChecked=false;
+        Tap(Options,"ai-save");Check(P("_activity")==null && !((DispatcherTimer)P("_quipTimer")).IsEnabled,"disabling stops sampler");
+        Call("OpenAiChat");quipReply=null;
+    }
     static async Task Test()
     {
         await Task.Delay(750);
@@ -103,7 +174,7 @@ class DesktopTest
         Get<CheckBox>(Options,"ai-enable").IsChecked=true;Tap(Options,"ai-save");
         Check(Options!=null && calls==0,"empty key rejected");
         var quip=Get<ComboBox>(Options,"ai-quip-model");var qe=Get<ComboBox>(Options,"ai-quip-effort");
-        Check(quip.SelectedIndex==0 && qe.SelectedIndex==0,"quips off with nonthinking Flash preference");
+        Check(quip.SelectedIndex==1 && qe.SelectedIndex==1,"fresh GPT Medium quip preference");quip.SelectedIndex=0;
         qe.SelectedIndex=2;quip.SelectedIndex=1;qe.SelectedIndex=3;
         Check(provider.SelectedIndex==0 && strength.SelectedIndex==0 && calls==0,"independent quip preference never sends");
         quip.SelectedIndex=0;Check(qe.SelectedIndex==2,"each quip provider remembers effort");
@@ -180,6 +251,7 @@ class DesktopTest
         slow=true;Write("old-persona");Tap(Chat,"ai-send");await Task.Delay(110);
         Tap(Chat,"ai-clear");await Task.Delay(450);slow=false;
         Check(!Busy && History.Count==0 && !(bool)P("_aiLine"),"clearing during streaming suppresses late completion");
+        await QuipChecks();
         Tap(Chat,"ai-settings-open");Get<TextBox>(Options,"ai-limit-count").Text="0";Tap(Options,"ai-save");
         int before=calls;Write("limit");Tap(Chat,"ai-send");
         Check(calls==before && !Busy && Get<TextBlock>(Chat,"ai-chat-status").Text.Contains("上限"),"quota stops sends before IO");
