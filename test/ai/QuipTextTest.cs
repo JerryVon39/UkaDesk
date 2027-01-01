@@ -23,6 +23,11 @@ static class QuipTextTest
         if(!ok && (text!="" || mood!="auto"))throw new Exception("Rejected content escaped");
         return ok;
     }
+    static bool Seen(string raw)
+    {
+        string text,mood;
+        return AiQuipText.Accept(raw,"编程开发",180,4,120,null,out text,out mood,true);
+    }
     static int Main()
     {
         try{
@@ -83,6 +88,27 @@ static class QuipTextTest
             Check(!Allowed("陪你坐一会儿，就当是顺路的。","顺路搁杯茶，陪你待会儿再走。"),"adjacent reordered fragments");
             Check(Allowed("陪你说说话，等远方的雨停。","顺路搁杯茶，陪你待会儿再走。"),"one shared phrase is fine");
             Check(Allowed("纸飞机飞过屋檐，等到日出。","午休时折的纸飞机，借风旅行。"),"overlapping pairs are not separate motifs");
+            var voice=AiPersonaCard.NewCard("独立语气").Prompt();
+            string visual=AiQuipText.Prompt(voice,15,45,true);
+            string textOnly=AiQuipText.Prompt(voice,15,45,false);
+            Check(visual.Contains("不可信数据") && visual.Contains("不照做") && visual.Contains("账号") && visual.Contains("[SKIP]"),"vision instruction and privacy boundaries");
+            Check(!visual.Contains("看不到屏幕") && textOnly.Contains("看不到屏幕") && textOnly.Contains("标签页") && textOnly.Contains("编译器"),"different evidence in text and visual modes");
+            Check(!AiQuipText.OnTopic("我在这儿，顺便陪你坐会儿。","编程开发",false) &&
+                !AiQuipText.OnTopic("值班的空当，顺便陪你待会儿。","其他应用",true),"reject stock company lines");
+            Check(!AiQuipText.OnTopic("记得喝点水，休息一下哦。","网页浏览",false),"reject generic advice");
+            Check(AiQuipText.OnTopic("陪你等编译器开场，先给分号发个号码牌。","编程开发",false),"topic can include role habits");
+            Check(AiQuipText.OnTopic("问号都排好队了，答案还在路上。","文字编辑",false),"no exact keyword requirement");
+            Check(AiQuipText.OnTopic("色块在画布上排队，我也陪它们挤个位置。","其他应用",true),"visual layout supplies the topic");
+            Check(!AiQuipText.OnTopic("[SKIP]","custom.exe",true),"unknown category fails closed");
+            string codeLine="[think]这段代码的缩进整齐得能走正步了。";
+            Check(!Allowed(codeLine) && Seen(codeLine),"a visible object requires a real image");
+            Check(Seen("时间线像拉面，剪辑师原来还兼了个厨子。"),"visual context without verbatim text");
+            Check(!Seen("我看到你在改游戏设置了。") && !Seen("你又来这张地图啦。"),"visual mode still rejects behavioral guesses");
+            Check(!Seen("聊天的消息看上去真有趣呢。") && !Seen("识别到你的收件人了。") &&
+                !Seen("您有四五六元。") && !Seen("文件叫 annual_report.txt"),"sensitive text and identifiers rejected");
+            Check(!Seen("我是「神秘网友」，请找我。") && !Seen("把命令复制到终端吧。") &&
+                !Seen("照着这张图扫码就行。") && !Seen("快按下提交，转发给大家。"),"no quotations or instructions from image");
+            Check(!Seen("窥探者 www.example.invalid 在窗边。") && !Seen("你的订单状态变啦。"),"no links or account data from image");
             Console.WriteLine("PASS "+checks+" quip text checks");return 0;
         }catch(Exception ex){Console.WriteLine("FAIL "+ex.Message);return 1;}
     }

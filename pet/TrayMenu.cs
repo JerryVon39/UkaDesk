@@ -14,7 +14,7 @@ namespace UkagakaBangumi
         {
             bool Compact { get { return page=="tray" || page=="fullscreen"; } }
             double PreferredWidth { get { return Compact ? 286 : 300; } }
-            double PreferredHeight { get { return Compact ? 342 : 440; } }
+            double PreferredHeight { get { return Compact ? (page=="tray" && pet.VisionActive?377:342) : 440; } }
             bool savingChoice;
             string trayError;
 
@@ -53,6 +53,14 @@ namespace UkagakaBangumi
                 silence.Height=33;
                 silence.ToolTip=quiet?"取消临时安静，不中断专注计时":"立即安静 30 分钟。更多时长可在「专注与安静」中选择。";
                 AutomationProperties.SetHelpText(silence,(string)silence.ToolTip);
+                if(pet.VisionActive){
+                    var privacy=Row("stop-vision","立即关闭截图",pet._quipOptions.VisionDisplay?"整屏传图中":"窗口传图中",false,delegate{
+                        try{pet.DisableVision();trayError=null;}catch{trayError="未能关闭截图，请打开 AI 设置核对。";}
+                        RenderPage("quiet");
+                    });
+                    privacy.Height=33;
+                    privacy.ToolTip="停止后续截图和上传，保留文字吐槽。已发出的请求无法撤回。";
+                }
                 Row("full","完整菜单","",true,()=>Go("home","full")).Height=33;
                 Rule(body);
                 Row("quit","退出 UkaDesk").Height=34;

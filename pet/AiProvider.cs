@@ -66,7 +66,67 @@ namespace UkagakaBangumi
             throw new AiProviderException("请选择受支持的聊天模型。");
         }
 
-        static string Payload(string model,string effort,string system,IList<AiMessage> messages,int limit)
+        // Only internal, downscaled, baseline JPEGs. A single common reservation
+        // covers DeepSeek's documented per-image ceiling and Astra low-detail
+        // patch estimates. It is not a charge: final usage comes from the API.
+        internal static int ImageTokenBound(string model,int width,int height)
+        {
+            if(model!=DeepSeek && model!=Astra)throw new AiProviderException("当前模型未支持图像吐槽。");
+            if(width<1 || height<1 || width>768 || height>768)
+                throw new AiProviderException("图像尺寸超出缩略图范围。");
+            return 1024;
+        }
+
+        static int Word(byte[] bytes,int offset){return (bytes[offset]<<8)+bytes[offset+1];}
+        static bool IsThumbnail(string model,byte[] b)
+        {
+            // Restrict the sender to the shape produced by the local encoder.
+            // No arbitrary file, EXIF/comment, embedded thumbnail or extra scan.
+            if(b.Length<32 || b.Length>512*1024 || Word(b,0)!=0xffd8 || Word(b,b.Length-2)!=0xffd9)return false;
+            int at=2,end=b.Length-2;
+            bool frame=false;
+            while(at+4<=end){
+                int marker=Word(b,at),len=Word(b,at+2);
+                at+=2;
+                if(len<2 || at+len>end)return false;
+                switch(marker){
+                    case 0xffe0:
+                        if(at!=4 || len!=16 || b[at+2]!='J' || b[at+3]!='F' || b[at+4]!='I' ||
+                           b[at+5]!='F' || b[at+6]!=0 || Word(b,at+14)!=0)return false;
+                        break;
+                    case 0xffdb:case 0xffc4:case 0xffdd:break;
+                    case 0xffc0:
+                        if(frame || len<11 || b[at+2]!=8 || len!=8+3*b[at+7])return false;
+                        ImageTokenBound(model,Word(b,at+5),Word(b,at+3));
+                        frame=true;break;
+                    case 0xffda:
+                        if(!frame || len<8 || len!=6+2*b[at+2] || at+len>=end)return false;
+                        for(int i=at+len;i<end;i++)if(b[i]==0xff){
+                            if(++i>=end || (b[i]!=0 && (b[i]<0xd0 || b[i]>0xd7)))return false;
+                        }
+                        return true;
+                    default:return false;
+                }
+                at+=len;
+            }
+            return false;
+        }
+
+        static object VisualContent(string model,string text,byte[] jpeg)
+        {
+            if(!IsThumbnail(model,jpeg))throw new AiProviderException("缩略图无效，已停止发送。");
+            string inline="data:image/jpeg;base64,"+Convert.ToBase64String(jpeg);
+            if(model==DeepSeek)return new object[]{
+                new {type="text",text=text},
+                new {type="image_url",image_url=new {url=inline,detail="low"}}
+            };
+            return new object[]{
+                new {type="input_text",text=text},
+                new {type="input_image",image_url=inline,detail="low"}
+            };
+        }
+
+        static string Payload(string model,string effort,string system,IList<AiMessage> messages,int limit,byte[] jpeg=null)
         {
             if(Array.IndexOf(Efforts(model),effort)<0)
                 throw new AiProviderException("所选模型不支持这个思考档位。");
@@ -83,7 +143,8 @@ namespace UkagakaBangumi
                     throw new AiProviderException("请检查聊天消息。");
                 if(m.Text.Length>remaining)throw new AiProviderException("对话过长，请缩短内容或清空上下文。");
                 remaining-=m.Text.Length;
-                input.Add(new {role=m.Role,content=m.Text});
+                object content=jpeg==null?(object)m.Text:VisualContent(model,m.Text,jpeg);
+                input.Add(new {role=m.Role,content=content});
             }
             if(messages[messages.Count-1].Role!="user")throw new AiProviderException("需要你先发一条消息。");
             var body=new JsonMap {{"model",model},{"stream",true}};
@@ -113,6 +174,19 @@ namespace UkagakaBangumi
             cancel.ThrowIfCancellationRequested();
             string body=Payload(model,effort,system,messages,maxOutputTokens);
             return Send(model,key,body,cancel,(stream,ct)=>ReadChat(stream,model,onDelta,ct));
+        }
+
+        // A quip cannot include chat history, other turns, file IDs or URLs.
+        // Never retry an image failure via another model or transport.
+        internal static Task<AiReply> QuipAsync(string model,string key,string effort,string system,
+            IList<AiMessage> messages,byte[] jpeg,CancellationToken cancel,int maxOutputTokens)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if(messages==null || messages.Count!=1 || messages[0]==null || messages[0].Role!="user")
+                throw new AiProviderException("吐槽只能附带当前活动。");
+            if(jpeg==null)return ChatAsync(model,key,effort,system,messages,null,cancel,maxOutputTokens);
+            string body=Payload(model,effort,system,messages,maxOutputTokens,jpeg);
+            return Send(model,key,body,cancel,(stream,ct)=>ReadChat(stream,model,null,ct));
         }
 
         internal static Task<string[]> ListModelsAsync(string model,string key,CancellationToken cancel)

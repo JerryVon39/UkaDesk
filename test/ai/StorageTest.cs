@@ -194,6 +194,20 @@ static class StorageTest
             "default cadence and prompt limits");
         Check(!a.HasKey("deepseek") && a.GetKey("deepseek")==null,"starts empty");
         Check(a.Today().Requests==0 && !Directory.Exists(Path.Combine(scratch,"isolated-ai")),"read-only first boot leaves the vault absent");
+        Check(!options.QuipStrict && options.VisionMode==0 && !options.VisionAnyApp && !options.VisionDisplay &&
+            options.CropTop==15 && options.QuipCategories=="","new and prior settings never opt into images");
+        var vs=new AiOptions{VisionMode=2,VisionApps="notepad",QuipStrict=true,QuipCategories="studio=编程开发"};
+        Reject(()=>b.Save(vs),"explicit recipient required");
+        vs.VisionRecipient="openai";vs.VisionApps="";
+        Reject(()=>b.Save(vs),"empty allowlist insufficient");
+        vs.VisionAnyApp=true;vs.VisionDisplay=true;
+        b.Save(vs);
+        var back=b.Load();
+        Check(back.QuipStrict && back.VisionDisplay && back.VisionMode==2 && back.VisionAnyApp && back.VisionRecipient=="openai","explicit image configuration round trip");
+        back.QuipProvider="deepseek"; Reject(()=>b.Save(back),"cannot silently change image recipient");
+        back.QuipProvider="openai";back.CropBottom=66; Reject(()=>b.Save(back),"excessive cropping");
+        back.CropBottom=0;back.QuipCategories="editor=not-permitted";Reject(()=>b.Save(back),"reject arbitrary category");
+        b.Save(new AiOptions());
         Reject(()=>a.SetKey("../other",Secret),"invalid provider");
         Reject(()=>a.SetKey("openai",Secret+"\nX"),"no header injection");
         a.SetKey("deepseek",Secret);

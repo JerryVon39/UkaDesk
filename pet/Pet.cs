@@ -2369,7 +2369,8 @@ namespace UkagakaBangumi
             _aiLine=_showingAiLine;
             _bubbleIsChatter = _speakingChatter;
             _bubbleIsReminder = reminderHeading != null;
-            _bubbleHeading.Text = reminderHeading ?? (_aiLine ? SpeakerName+(_localAiFallback?" · 本地":_showingQuip?" · AI 吐槽":" · AI") : SpeakerName);
+            _bubbleHeading.Text = reminderHeading ?? SpeakerName;
+            SetLineSource(_bubbleIsReminder);
             // 这里故意不 Touch()：说话不再算「用户活动」，否则每隔 45-90 s 一句空闲台词
             // 会把 _lastTouch 一直刷新，5 分钟静置档/省电档永远进不去，idleLong 池也永远轮不到。
             if (userCall && !_bubbleIsReminder) _lastPortraitInput = DateTime.Now;

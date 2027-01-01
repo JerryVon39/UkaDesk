@@ -16,6 +16,19 @@ namespace UkagakaBangumi
         public string OpenAiEffort { get; set; }
         // A saved model preference alone must never opt an existing profile in.
         public bool QuipEnabled { get; set; }
+        public bool QuipStrict { get; set; }
+        public string QuipCategories { get; set; }
+        public bool MuteLocalIdle { get; set; }
+        // 0 = no capture; 1 = local preview button only; 2 = explicitly authorized image requests.
+        public int VisionMode { get; set; }
+        public string VisionApps { get; set; }
+        public bool VisionDisplay { get; set; }
+        public bool VisionAnyApp { get; set; }
+        public string VisionRecipient { get; set; }
+        public int CropTop { get; set; }
+        public int CropBottom { get; set; }
+        public int CropLeft { get; set; }
+        public int CropRight { get; set; }
         public int QuipIntervalSeconds { get; set; }
         public int QuipChance { get; set; }
         public int QuipStableSeconds { get; set; }
@@ -50,6 +63,7 @@ namespace UkagakaBangumi
             QuipMaxTokens=512;
             QuipQuiet="";
             QuipRules="";
+            QuipCategories=""; VisionApps=""; VisionRecipient=""; CropTop=15;
             QuipDeepSeekEffort="none";
             QuipOpenAiEffort="medium";
             ChatHotkey="";
@@ -365,6 +379,17 @@ namespace UkagakaBangumi
                 throw new Fault("吐槽输出上限应在 128～4096 Token 之间。");
             if(o.QuipQuiet==null || !AiActivity.ValidQuiet(o.QuipQuiet))
                 throw new Fault("请按 23:00-08:00 填写安静时段，无需限制时留空。");
+            if(o.QuipCategories==null || !AiActivity.ValidCategories(o.QuipCategories))
+                throw new Fault("类别映射格式不对，请每行填写程序名=类别，例如 code=编程开发。");
+            if(o.VisionMode<0 || o.VisionMode>2 || o.VisionApps==null || !AiWindowCapture.ValidList(o.VisionApps))
+                throw new Fault("请检查截图范围和允许的应用。每行一个程序名，不含路径，不支持通配符。");
+            if(o.VisionMode==2 && o.VisionRecipient!=o.QuipProvider)
+                throw new Fault("传图服务商已改变，请重新确认。");
+            if(o.VisionMode==2 && !o.VisionAnyApp && String.IsNullOrWhiteSpace(o.VisionApps))
+                throw new Fault("定时传图前，请先指定允许的应用。");
+            if(o.CropTop<0 || o.CropBottom<0 || o.CropLeft<0 || o.CropRight<0 ||
+               (long)o.CropTop+o.CropBottom>80 || (long)o.CropLeft+o.CropRight>80)
+                throw new Fault("裁剪值须为非负整数，左右或上下合计各不得超过 80%。");
             if(o.QuipRules==null || !AiActivity.ValidRules(o.QuipRules))
                 throw new Fault("请检查应用规则。每行一个进程名和秒数，例如 code=300，0 表示禁用。");
         }

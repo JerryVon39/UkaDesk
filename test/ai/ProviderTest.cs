@@ -1,4 +1,4 @@
-// Compile this file with pet/AiProvider.cs as a separate console program.
+// Compile with pet/AiProvider.cs and System.Drawing.dll as a separate console program.
 // The entire fixture runs offline, only from a disposable project test directory.
 using System;
 using System.Collections;
@@ -53,6 +53,70 @@ static class ProviderTest
     {return Sse(new {choices=new[]{new {delta=new {content=text}}}});}
     static string AstraText(string text)
     {return Sse(new{type="response.output_text.delta",delta=text});}
+    static byte[] SyntheticJpeg(int width,int height)
+    {
+        using(var frame=new System.Drawing.Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+        using(var image=new MemoryStream()){
+            frame.SetPixel(0,0,System.Drawing.Color.Pink);
+            frame.Save(image,System.Drawing.Imaging.ImageFormat.Jpeg);
+            return image.ToArray();
+        }
+    }
+    static AiReply Quip(string model,byte[] jpeg)
+    {
+        return AiProvider.QuipAsync(model,Key,"low","Voice",new[]{new AiMessage("user","Activity")},
+            jpeg,CancellationToken.None,512).GetAwaiter().GetResult();
+    }
+    static void TestVision(string ds,string oa)
+    {
+        byte[] thumbnail=SyntheticJpeg(768,432);
+        string inline="data:image/jpeg;base64,"+Convert.ToBase64String(thumbnail);
+        foreach(string model in new[]{A,D}){
+            bool deep=model==D;
+            Mock(deep?ds:oa);
+            var response=Quip(model,thumbnail);
+            var req=(Map)json.DeserializeObject(sent);
+            var turnsSent=(IList)req[deep?"messages":"input"];
+            var turn=(Map)turnsSent[turnsSent.Count-1];
+            var parts=(IList)turn["content"];
+            var text=(Map)parts[0];
+            var img=(Map)parts[1];
+            var refImage=deep?(Map)img["image_url"]:img;
+            Pass(turnsSent.Count==(deep?2:1) && (string)turn["role"]=="user" && parts.Count==2 &&
+                (string)text["text"]=="Activity" && (string)text["type"]==(deep?"text":"input_text"),"single activity turn "+model);
+            Pass((string)img["type"]==(deep?"image_url":"input_image") && (string)refImage["detail"]=="low" &&
+                 (string)refImage[deep?"url":"image_url"]==inline,"low detail inline JPEG "+model);
+            Pass((int)req[deep?"max_tokens":"max_output_tokens"]==512 && !sent.Contains(Key) && !sent.Contains(Secret) &&
+                 !req.ContainsKey("tools") && (deep || !(bool)req["store"]),"same cap and no tools or key "+model);
+            Pass(response.HasUsage && response.InputTokens==(deep?35:50) && response.OutputTokens==(deep?18:25),
+                 "returned usage includes image once "+model);
+            Pass(AiProvider.ImageTokenBound(model,768,768)==1024,"conservative image reserve "+model);
+            Quip(model,null);
+            req=(Map)json.DeserializeObject(sent);turnsSent=(IList)req[deep?"messages":"input"];
+            Pass((string)((Map)turnsSent[turnsSent.Count-1])["content"]=="Activity" && !sent.Contains("image_url"),
+                 "text-only quip unchanged "+model);
+        }
+        int calls=0;
+        AiProvider.TestStream=(url,body)=>{calls++;return new Pieces(oa);};
+        Refuse(()=>AiProvider.ImageTokenBound(A,0,50),"reject zero image dimensions");
+        Refuse(()=>AiProvider.ImageTokenBound(A,500,769),"reject tall image");
+        Refuse(()=>AiProvider.ImageTokenBound("unknown",10,10),"no implicit image support");
+        Refuse(()=>Quip(A,SyntheticJpeg(769,12)),"validate encoded dimensions before send");
+        Refuse(()=>Quip(A,new byte[512*1024+1]),"reject oversize binary");
+        Refuse(()=>Quip(D,new byte[0]),"missing thumbnail is not a silent text fallback");
+        Refuse(()=>Quip(D,thumbnail.Take(thumbnail.Length-3).ToArray()),"no truncated JPEG");
+        var bad=(byte[])thumbnail.Clone(); bad[3]=0xe1;
+        Refuse(()=>Quip(A,bad),"no EXIF or unknown metadata");
+        var hidden=thumbnail.Take(thumbnail.Length-2).Concat(new byte[]{255,254,0,2,255,217}).ToArray();
+        Refuse(()=>Quip(D,hidden),"no trailing comment metadata");
+        Refuse(()=>AiProvider.QuipAsync(A,Key,"low","Voice",turns,thumbnail,CancellationToken.None,512),"no mixed image and chat history");
+        Refuse(()=>AiProvider.QuipAsync(D,Key,"low","Voice",turns,null,CancellationToken.None,512),"no mixed text quip and chat history");
+        try{
+            AiProvider.QuipAsync(A,Key,"low","Voice",new[]{new AiMessage("user","Activity")},thumbnail,new CancellationToken(true),512);
+            throw new Exception("cancel ignored");
+        }catch(OperationCanceledException){Pass(true,"cancel before image encoding");}
+        Pass(calls==0,"invalid or canceled quip never contacts transport");
+    }
     static void Run()
     {
         var root=Environment.GetEnvironmentVariable("CODEX_PROJECT_TEMP");
@@ -110,6 +174,7 @@ static class ProviderTest
             Pass(answer.Text=="你好！" && answer.Text==text.ToString(),"Astra final answer only once "+level);
             Pass(answer.HasUsage && answer.InputTokens==50 && answer.CachedTokens==31 && answer.OutputTokens==25,"Astra usage "+level);
         }
+        TestVision(ds,oa);
         Mock(Fire("ok")+Sse(new{choices=new[]{new{finish_reason="stop"}}})+terminal);
         Pass(!Chat(D,"low").HasUsage,"unknown usage never reported as confirmed zero");
         Mock(Fire("ok")+terminal);Refuse(()=>Chat(D,"low"),"missing finish_reason");

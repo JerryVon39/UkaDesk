@@ -41,17 +41,19 @@ namespace UkagakaBangumi
                 "dingtalk|feishu|lark|wxwork|zoom|teams|ms-teams|wemeetapp|voovmeeting|skype|outlook|olk|thunderbird|"+
                 "cmd|conhost|powershell|powershell_ise|pwsh|windowsterminal|wsl|bash|putty|mobaxterm|securecrt|alacritty|wezterm-gui");
             add("编程开发","code|code - insiders|vscodium|cursor|devenv|codex|deepseek harness|dsh|windsurf|"+
-                "idea64|pycharm64|rider64|webstorm64|clion64|goland64|studio64|eclipse|sublime_text|sublime_merge");
+                "codex-desktop|codex desktop|codexdesktop|codex-app|codex app|openaicodex|openai codex|openai.codex|deepseek-harness|deepseekharness|"+
+                "idea64|pycharm64|rider64|webstorm64|clion64|goland64|studio64|eclipse|sublime_text|sublime_merge|datagrip64|rustrover64|"+
+                "antigravity|trae|trae cn|androidstudio|zed|rstudio|code-oss|unity|unrealeditor|godot");
             add("视频播放","potplayermini64|potplayermini|vlc|mpv|mpvnet|mpc-hc|mpc-hc64|mpc-be64|"+
-                "bilibili|哔哩哔哩|iqiyi|youku|qqlive|zunevideo");
+                "bilibili|哔哩哔哩|iqiyi|youku|qqlive|zunevideo|potplayer|potplayer64|mpc-be|wmplayer|kodi|mpv.net");
             add("游戏","minecraft.windows|genshinimpact|yuanshen|starrail|zenlesszonezero|"+
-                "league of legends|cs2|dota2|valorant-win64-shipping|eldenring|terraria|stardew valley|hades|balatro");
-            add("音乐播放","spotify|cloudmusic|qqmusic|foobar2000|musicbee|applemusic|aimp|lyricify|kugou");
-            add("网页浏览","chrome|msedge|firefox|brave|opera|vivaldi|chromium|waterfox|arc|zen");
-            add("文字编辑","notepad|notepad++|winword|wps|typora|obsidian|wordpad|notion|onenote");
+                "league of legends|cs2|dota2|valorant-win64-shipping|eldenring|terraria|stardew valley|hades|balatro|minecraft|ffxiv_dx11|ffxiv|bg3|bg3_dx11|overwatch|rimworldwin64|stellaris|factorio");
+            add("音乐播放","spotify|cloudmusic|qqmusic|foobar2000|musicbee|applemusic|aimp|lyricify|kugou|music.ui|zunemusic|musicbeeportable|aimp3|kuwomusic");
+            add("网页浏览","chrome|msedge|firefox|brave|opera|vivaldi|chromium|waterfox|arc|zen|brave-browser|floorp|thorium|librewolf|opera_gx|360chrome|360se|qqbrowser|sidekick|yandex");
+            add("文字编辑","notepad|notepad++|winword|wps|typora|obsidian|wordpad|notion|onenote|siyuan|write|marktext|notepad3|notepad2|logseq");
             return map;
         }
-        static string Normalize(string value)
+        internal static string Normalize(string value)
         {
             if(String.IsNullOrWhiteSpace(value))return null;
             string name=value.Trim();
@@ -60,7 +62,7 @@ namespace UkagakaBangumi
                name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))return null;
             return name.ToLowerInvariant();
         }
-        static string Category(string name)
+        internal static string Category(string name)
         {
             if(name==null)return null;
             string category;
@@ -111,6 +113,26 @@ namespace UkagakaBangumi
             return result;
         }
         internal static bool ValidRules(string rules){return Rules(rules)!=null;}
+        static readonly string[] AllowedCategories={"编程开发","视频播放","游戏","音乐播放","网页浏览","文字编辑","其他应用"};
+        // A category rule cannot make protected software eligible, and the
+        // model can receive only a predefined label, never user-defined text.
+        static Dictionary<string,string> Mappings(string rules)
+        {
+            var map=new Dictionary<string,string>(StringComparer.Ordinal);
+            if(rules==null)return map;
+            if(rules.Length>8192)return null;
+            foreach(string line in rules.Split('\n')){
+                if(String.IsNullOrWhiteSpace(line))continue;
+                int eq=line.IndexOf('=');
+                if(eq<1 || map.Count>=64 || line.IndexOf('\0')>=0)return null;
+                string name=Normalize(line.Substring(0,eq));
+                string kind=line.Substring(eq+1).Trim();
+                if(Category(name)==null || map.ContainsKey(name) || Array.IndexOf(AllowedCategories,kind)<0)return null;
+                map.Add(name,kind);
+            }
+            return map;
+        }
+        internal static bool ValidCategories(string rules){return Mappings(rules)!=null;}
         static bool ParseQuiet(string text,out int start,out int end)
         {
             start=end=-1;
@@ -138,15 +160,33 @@ namespace UkagakaBangumi
 
         readonly Random random=new Random();
         readonly Dictionary<string,DateTime> recent=new Dictionary<string,DateTime>(StringComparer.Ordinal);
-        string active,waiting;
+        string active,waiting,waitingKind;
         DateTime observed,since,attempt,requested;
+        bool probabilityMiss;
         internal string Status {get;private set;}
 
-        int Interval(AiOptions o,string name,DateTime now)
+        // These values are only for the settings view. Opening our own window
+        // makes the foreground probe return null; retain the previous safe
+        // sample briefly so a user can actually see which process to configure.
+        DateTime hintAt;
+        string hint;
+        internal string LocalHint
         {
-            if(o==null || !o.QuipEnabled){Status="自动吐槽已关闭";return 0;}
-            if(Quiet(o.QuipQuiet,now)){Status="当前为吐槽静默时段";return 0;}
-            if(Category(name)==null){Status="前台不可用、受保护或已离开电脑";return 0;}
+            get{return hint!=null && observed>=hintAt && (observed-hintAt).TotalSeconds<=120?hint:"";}
+        }
+        void Describe(string name,string kind,DateTime now)
+        {
+            hintAt=now;
+            hint="最近识别 "+now.ToString("HH:mm:ss")+"  ·  "+name+".exe  ·  "+kind+"  ·  "+Status;
+        }
+
+        int Interval(AiOptions o,string name,DateTime now,out string kind)
+        {
+            kind=null;
+            if(o==null || !o.QuipEnabled){Status="主动吐槽已关闭";return 0;}
+            if(Quiet(o.QuipQuiet,now)){Status="安静时段 "+o.QuipQuiet+"，本轮暂停";return 0;}
+            string builtin=Category(name);
+            if(builtin==null){Status="未识别到可用前台，可能为桌宠、受保护应用或电脑空闲";return 0;}
             int seconds;
             var map=Rules(o.QuipRules);
             if(map==null){Status="请检查应用规则";return 0;}
@@ -155,65 +195,107 @@ namespace UkagakaBangumi
             if(seconds<30 || seconds>86400 || o.QuipChance<0 || o.QuipChance>100 ||
                 o.QuipStableSeconds<5 || o.QuipStableSeconds>3600 || o.QuipCooldownSeconds<0 ||
                 o.QuipCooldownSeconds>86400){Status="请检查吐槽频率";return 0;}
+            var aliases=Mappings(o.QuipCategories);
+            if(aliases==null){Status="请检查应用类别";return 0;}
+            if(!aliases.TryGetValue(name,out kind))kind=builtin;
             return seconds;
         }
         bool Gap(DateTime now)
         {
             return observed==default(DateTime) || now<observed || (now-observed).TotalSeconds>SampleGapSeconds;
         }
+        static int Left(DateTime now,DateTime start,int seconds)
+        {
+            return (int)Math.Max(0,Math.Ceiling(seconds-(now-start).TotalSeconds));
+        }
+        static string Duration(int seconds)
+        {
+            return seconds<60?seconds+" 秒":seconds/60+" 分"+(seconds%60==0?"":" "+seconds%60+" 秒");
+        }
+        static string Deadline(DateTime now,int seconds)
+        {
+            return "还需 "+Duration(seconds)+"，最早 "+now.AddSeconds(seconds).ToString("HH:mm:ss")+" 检查";
+        }
+
+        // The app switch resets the uninterrupted foreground time, never the
+        // already elapsed global interval. Once due, a blocked evaluation is
+        // retried at the next safe sample without rolling another full interval.
+        bool Due(AiOptions o,string name,DateTime now,int interval,bool eligible)
+        {
+            bool fixedRate=o.QuipStrict;
+            if(!fixedRate && o.QuipChance==0){Status="触发概率为零，已暂停自动请求";return false;}
+            int next=Left(now,attempt,interval);
+            int stable=Left(now,since,o.QuipStableSeconds);
+            DateTime last;
+            int cool=!fixedRate && recent.TryGetValue(name,out last)?Left(now,last,o.QuipCooldownSeconds):0;
+            int left=Math.Max(Math.Max(next,stable),cool);
+            if(left>0){
+                string cause=cool==left?"同一应用冷却中":stable==left?"等待前台持续停留 "+Duration(o.QuipStableSeconds):
+                    probabilityMiss && !fixedRate?"上轮按概率跳过":"等待 "+Duration(interval)+" 间隔";
+                Status=cause+"，"+Deadline(now,left);
+                return false;
+            }
+            if(!eligible){Status="已到检查时间，等气泡或免打扰限制解除后重试";return false;}
+            probabilityMiss=!fixedRate && random.Next(100)>=o.QuipChance;
+            if(probabilityMiss){attempt=now;Status="本轮按概率跳过，"+Deadline(now,interval);return false;}
+            return true;
+        }
 
         // Call about every three seconds while opted in, on the UI thread.
-        // A failed probability roll consumes an opportunity, not a request.
-        // Per-app rules replace the global interval, not the cooldown.
+        // A preview also consumes an opportunity but never bypasses hard blocks.
         internal bool Tick(AiOptions options,string exe,DateTime now,bool eligible,bool preview,
             out string category,out int seconds)
         {
-            category=null;seconds=0;
-            waiting=null;
+            category=null;seconds=0;waiting=waitingKind=null;
             if(options==null || !options.QuipEnabled){
-                active=null;observed=default(DateTime);recent.Clear();
-                Status="自动吐槽已关闭";return false;
+                active=hint=null;observed=default(DateTime);recent.Clear();
+                Status="主动吐槽已关闭";return false;
             }
             if(Gap(now)){
                 if(now<observed)recent.Clear();
-                active=null;attempt=now;
+                active=hint=null;attempt=now;probabilityMiss=false;
             }
             observed=now;
-            string name=Normalize(exe);
-            int interval=Interval(options,name,now);
-            if(interval==0){active=null;return false;}
-            if(active!=name){active=name;since=now;}
-            if(!eligible){Status="暂缓，等待适合说话的时机";return false;}
-            int elapsed=(int)Math.Min(int.MaxValue,(now-since).TotalSeconds);
-            if(!preview){
-                if(options.QuipChance==0){Status="触发概率为零";return false;}
-                if(elapsed<options.QuipStableSeconds){Status="等待前台应用保持稳定";return false;}
-                if((now-attempt).TotalSeconds<interval){Status="等待下一次检查";return false;}
-                DateTime previous;
-                if(recent.TryGetValue(name,out previous) && (now-previous).TotalSeconds<options.QuipCooldownSeconds){
-                    Status="同一应用仍在冷却";return false;
-                }
-                attempt=now;
-                if(random.Next(100)>=options.QuipChance){Status="本轮按概率跳过";return false;}
+            string name=Normalize(exe),kind;
+            int interval=Interval(options,name,now,out kind);
+            if(interval==0){
+                active=null;
+                if(name!=null || Quiet(options.QuipQuiet,now))hint=null;
+                return false;
             }
+            if(active!=name){active=name;since=now;}
+            if(!preview && !Due(options,name,now,interval,eligible)){Describe(name,kind,now);return false;}
+            if(preview && !eligible){Status="当前不适合显示气泡，未请求";Describe(name,kind,now);return false;}
             var expired=new List<string>();
             foreach(var entry in recent)
                 if((now-entry.Value).TotalSeconds>=options.QuipCooldownSeconds)expired.Add(entry.Key);
             foreach(string key in expired)recent.Remove(key);
-            if(options.QuipCooldownSeconds>0)recent[name]=now;
-            waiting=name;requested=attempt=now;
-            category=Category(name);seconds=elapsed;
-            Status="正在生成吐槽";return true;
+            waiting=name;waitingKind=kind;requested=attempt=now;probabilityMiss=false;
+            category=kind;seconds=(int)Math.Min(int.MaxValue,(now-since).TotalSeconds);
+            Status="正在生成吐槽";Describe(name,kind,now);return true;
+        }
+
+        // Cooldown concerns visible lines, not requests. A rejected line or
+        // [SKIP] still respects the trigger interval and the API budget.
+        internal void Complete(bool shown)
+        {
+            if(waiting==null)return;
+            if(shown)recent[waiting]=observed;
+            Status=shown?"吐槽已显示":"本轮未显示，未计入应用冷却";
+            Describe(waiting,waitingKind,observed);
+            waiting=waitingKind=null;
         }
 
         // A stale reply is permanently disqualified even if foreground returns
         // to the same app later. Poll this in place of Tick while generating.
         internal bool Current(AiOptions options,string exe,DateTime now)
         {
-            string name=Normalize(exe);
-            if(waiting==null || name!=waiting || Gap(now) || (now-requested).TotalSeconds>ExpirySeconds ||
-                Interval(options,name,now)==0){
-                active=waiting=null;Status="前台变化或请求过期，本轮已跳过";return false;
+            string name=Normalize(exe),kind;
+            if(waiting==null)return false;
+            if(name!=waiting || Gap(now) || (now-requested).TotalSeconds>ExpirySeconds ||
+                Interval(options,name,now,out kind)==0 || kind!=waitingKind){
+                active=waiting=waitingKind=hint=null;
+                Status="前台变化或请求过期，本轮已跳过";return false;
             }
             observed=now;
             return true;

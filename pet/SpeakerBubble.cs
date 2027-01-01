@@ -337,6 +337,24 @@ namespace UkagakaBangumi {
             b.IsKeyboardFocusedChanged+=delegate{PaintBubbleControl(b);};
             PaintBubbleControl(b);
         }
+        Border _sourceTag;
+        TextBlock _sourceText;
+        void SetLineSource(bool reminder)
+        {
+            if(_sourceTag==null)return;
+            _sourceTag.Visibility=reminder?Visibility.Collapsed:Visibility.Visible;
+            bool ai=_aiLine && !_localAiFallback;
+            _sourceText.Text=ai?(_showingQuip?(_showingVisualQuip?"AI 看图":"AI 吐槽"):"AI 聊天"):_localAiFallback?"本地回退":"本地台词";
+            _sourceTag.ToolTip=ai?(_showingQuip?(_showingVisualQuip?"本条由模型结合截图生成":"本条由模型根据活动类别生成，未截图"):"AI 聊天回复"):"本机台词，未由模型生成";
+            AutomationProperties.SetName(_sourceTag,_sourceText.Text);
+            if(SystemParameters.HighContrast){
+                _sourceTag.Background=SystemColors.HighlightBrush;
+                _sourceText.Foreground=SystemColors.HighlightTextBrush;
+            }else{
+                _sourceTag.Background=Tint(ai?(_showingVisualQuip?"#6F36AE":"#B21C61"):"#46576A");
+                _sourceText.Foreground=Brushes.White;
+            }
+        }
         void DressBubble(){
             if(_channel==null)return;
             var classic=ActiveBubbleTheme;
@@ -394,6 +412,12 @@ namespace UkagakaBangumi {
             DockPanel.SetDock(_bubbleNext,Dock.Right);header.Children.Add(_bubbleNext);
             _channel=new SignalIcon{Margin=new Thickness(0,0,6,1)};
             DockPanel.SetDock(_channel,Dock.Left);header.Children.Add(_channel);
+            _sourceText=new TextBlock{FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=11.5,FontWeight=FontWeights.SemiBold,
+                TextWrapping=TextWrapping.NoWrap,VerticalAlignment=VerticalAlignment.Center};
+            _sourceTag=new Border{Child=_sourceText,CornerRadius=new CornerRadius(5),Margin=new Thickness(0,0,6,0),
+                Padding=new Thickness(6,2,6,2),Visibility=Visibility.Collapsed,VerticalAlignment=VerticalAlignment.Center};
+            AutomationProperties.SetAutomationId(_sourceTag,"bubble-source");
+            DockPanel.SetDock(_sourceTag,Dock.Left);header.Children.Add(_sourceTag);
             DockPanel.SetDock(_bubbleHeading,Dock.Left);header.Children.Add(_bubbleHeading);
             _trim=new ChannelTrim{MinWidth=0,Margin=new Thickness(0,0,2,0)};
             header.Children.Add(_trim);

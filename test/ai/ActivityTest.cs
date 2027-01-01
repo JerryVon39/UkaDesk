@@ -84,8 +84,8 @@ static class ActivityTest
         Check(!Sample(a,o,"notepad",200) && !Sample(a,o,"notepad",203) &&
             Sample(a,o,"notepad",204,true) && duration==4,"clock rollback restarts observation");
         a=new AiActivity();o=Options();o.QuipRules="Code=60\nchrome=0";o.QuipCooldownSeconds=120;
-        Check(NoEarlyCall(a,o,"code",0,60) && Sample(a,o,"code",60),"per app slower setting");
-        Check(NoEarlyCall(a,o,"notepad",63,90) && Sample(a,o,"notepad",90),"different app has its own cooldown");
+        Check(NoEarlyCall(a,o,"code",0,60) && Sample(a,o,"code",60),"per app slower setting");a.Complete(true);
+        Check(NoEarlyCall(a,o,"notepad",63,90) && Sample(a,o,"notepad",90),"different app has its own cooldown");a.Complete(true);
         Check(NoEarlyCall(a,o,"code",93,180) && Sample(a,o,"code",180),"same app cooldown survives switching");
         Check(NoEarlyCall(a,o,"chrome",183,246) && !Sample(a,o,"notepad",246) &&
             Sample(a,o,"notepad",252) && duration==6,"blocked time is never counted as stable foreground");
@@ -115,10 +115,65 @@ static class ActivityTest
         for(int i=124;i<=211;i+=3)valid &= a.Current(o,"code",Start.AddSeconds(i));
         Check(valid && !a.Current(o,"code",Start.AddSeconds(212)),"absolute expiry despite regular observation");
     }
+    static void Mapping()
+    {
+        Check(AiActivity.ValidCategories(null) && AiActivity.ValidCategories("  \r\n"),"blank category rules");
+        Check(AiActivity.ValidCategories("JavaW.exe=游戏\n custom tool = 编程开发 \r\nnotepad=文字编辑"),"category assignments share exe normalization");
+        Check(!AiActivity.ValidCategories("code=编程开发\nCODE.EXE=视频播放"),"no duplicate assignments");
+        Check(!AiActivity.ValidCategories("code=游戏\0") && !AiActivity.ValidCategories("code=未知分类") &&
+            !AiActivity.ValidCategories("app=编程开发=300") && !AiActivity.ValidCategories("a/b=游戏"),"reject free text and malformed category assignments");
+        Check(!AiActivity.ValidCategories("Bitwarden=网页浏览") && !AiActivity.ValidCategories("lockapp=视频播放"),"never reclassify protected apps");
+        var o=Options();var a=new AiActivity();
+        foreach(var pair in new[]{"codex","codex desktop","openai.codex","DeepSeek-Harness","Antigravity","Zed"})
+            Check(Sample(a,o,pair,0,true) && category=="编程开发","recognized development alias "+pair);
+        o.QuipCategories="javaw=游戏\ncode=文字编辑";
+        Check(Sample(a,o,"JavaW.exe",0,true) && category=="游戏" && a.LocalHint.Contains("javaw.exe") &&
+            a.LocalHint.Contains("游戏") && !a.Status.Contains("javaw"),"only local hint contains process");
+        Check(Sample(a,o,"Code",1,true) && category=="文字编辑","category override of a known app");
+        o.QuipCategories="code=编程开发";
+        Check(!a.Current(o,"code",Start.AddSeconds(2)),"a changed classification invalidates pending context");
+        o.QuipRules="code=0";
+        Check(!Sample(a,o,"code",3,true) && a.LocalHint=="" && category==null,"blocklist wins over classification");
+        o.QuipCategories="broken";
+        Check(!Sample(a,o,"chrome",4,true) && category==null,"malformed category settings fail closed");
+        o.QuipCategories="";o.QuipRules="";
+        Check(!Sample(a,o,"notepad",5) && a.LocalHint.Contains("notepad.exe") && !Sample(a,o,null,8) &&
+            a.LocalHint.Contains("notepad.exe"),"recent local hint survives opening the settings window");
+        Check(NoEarlyCall(a,o,null,11,132) && a.LocalHint=="","expired hint disappears");
+        Check(!Sample(a,o,"zoom",132) && a.LocalHint=="","never expose sensitive process");
+    }
+    static void Frequency()
+    {
+        var a=new AiActivity();var o=Options();o.QuipStableSeconds=90;o.QuipCooldownSeconds=1200;
+        Check(!Sample(a,o,"code",0) && a.Status.Contains("11:01:30") && a.Status.Contains("停留"),"countdown considers longest initial constraint");
+        Check(NoEarlyCall(a,o,"code",3,90) && Sample(a,o,"code",90),"stable gate cannot be shortened by a fast interval");
+        a.Complete(false);
+        Check(NoEarlyCall(a,o,"code",93,120) && Sample(a,o,"code",120),"silent or filtered request uses interval only");
+        Check(a.Current(o,"code",Start.AddSeconds(123)),"reply after three seconds");
+        a.Complete(true);
+        Check(!Sample(a,o,"code",126) && a.Status.Contains("冷却") && a.Status.Contains("11:22:03"),"countdown targets actual display, not dispatch");
+        Check(NoEarlyCall(a,o,"code",129,1323) && Sample(a,o,"code",1323),"ordinary mode respects cooldown even with a short interval");
+        a.Complete(true);
+        o.QuipStrict=true;o.QuipChance=0;
+        Check(NoEarlyCall(a,o,"code",1326,1353) && Sample(a,o,"code",1353),"strict interval bypasses probability and same-app cooldown");
+        a.Complete(true);
+        Check(NoEarlyCall(a,o,"wordpad",1356,1446) && !Sample(a,o,"wordpad",1446,false,false) &&
+            Sample(a,o,"wordpad",1449) && duration==93,"strict mode still requires stability and retries once unblocked");
+        o.QuipRules="wordpad=0";Check(!Sample(a,o,"wordpad",1452,true),"strict mode cannot bypass blocked app");
+        o.QuipRules="";o.QuipQuiet="11:00-12:00";
+        Check(NoEarlyCall(a,o,"code",1455,1602),"strict mode respects quiet hours");
+        a=new AiActivity();o=Options();o.QuipStrict=true;
+        Check(NoEarlyCall(a,o,"code",0,30) && !Sample(a,o,"chrome",30) && !Sample(a,o,"wordpad",33) &&
+            !Sample(a,o,"code",36) && !Sample(a,o,"code",39) && Sample(a,o,"code",42) && duration==6,
+            "switching applications delays an overdue opportunity only until next continuous stable sample");
+        o.QuipRules="code=60";a.Complete(false);
+        Check(NoEarlyCall(a,o,"code",45,102) && Sample(a,o,"code",102),"strict mode respects explicit application interval");
+        o.QuipEnabled=false;Check(!Sample(a,o,"code",105) && a.LocalHint=="","disabling clears local process hint");
+    }
     static int Main()
     {
         try{
-            Rules();Privacy();Schedule();Freshness();
+            Rules();Privacy();Schedule();Freshness();Mapping();Frequency();
             Console.WriteLine("PASS "+count+" activity checks");return 0;
         }catch(Exception e){Console.Error.WriteLine("FAIL "+e.Message);return 1;}
     }

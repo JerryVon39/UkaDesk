@@ -172,7 +172,8 @@ namespace UkagakaBangumi
         }
         void ApplyToolLayout(){
             bool multi=_bubbleNext.Visibility==Visibility.Visible;
-            bool lower=LineTools.Compact(BubbleMaxW,multi,_bubbleIsReminder);
+            bool tagged=_sourceTag!=null && _sourceTag.Visibility==Visibility.Visible;
+            bool lower=LineTools.Compact(BubbleMaxW,multi,_bubbleIsReminder) || (tagged && ! _aiLine && BubbleMaxW<298);
             _toolFooter.Visibility=lower?Visibility.Visible:Visibility.Collapsed;
             if(lower){
                 MoveTool(_lineTools.Row,_toolFooter,0,Dock.Right);
@@ -185,6 +186,8 @@ namespace UkagakaBangumi
                 _channel.Visibility=Visibility.Visible;
             else _channel.Visibility=Visibility.Collapsed;
             double minimum=ToolMinimum(SpeakerStyle,SpeakerStyle && CharacterColors.badge=="tv",lower,multi,_bubbleIsReminder);
+            if(tagged && BubbleMaxW<315)_channel.Visibility=Visibility.Collapsed;
+            if(tagged)minimum=Math.Max(minimum,lower?204:(_aiLine?239:287));
             _bubble.MinWidth=Math.Min(BubbleMaxW,minimum);
             _bubbleNotice.Foreground=SystemParameters.HighContrast?SystemColors.WindowTextBrush:SpeakerStyle?Tint(CharacterColors.accent):ActiveBubbleTheme.Accent;
             UpdateLineTools();
