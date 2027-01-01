@@ -133,7 +133,7 @@ namespace UkagakaBangumi
             if(_bubbleHost!=null && !_bubbleIsReminder)DismissBubble();
             else if(_bubbleIsReminder){ResetLineTools();UpdateLineTools();ArmBubbleHide();}
             _lastSpoken=""; if(!_bubbleIsReminder)_full="";_lastPoolLine.Clear();_dailyLinePositions.Clear();_ruleAt.Clear();
-            _lastNade=_lastNosebleed=_lastMenuSay=_lastPanelSay=_lastIdleSay=DateTime.MinValue;
+            _lastNade=_lastNosebleed=_lastPanelSay=_lastIdleSay=DateTime.MinValue;
             _lastPersonaDecay=DateTime.Now;_bumpTimes.Clear();_mood="calm";_birthdaySaid=false;
             _lastPatTime=-10000;_lastLook=-20000;_lastPortraitInput=DateTime.MinValue;
             _drowsyShown=false;_linesReady=false;

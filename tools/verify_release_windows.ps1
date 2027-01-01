@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Manifest,
     [Parameter(Mandatory)][string]$PreviousZip,
     [string]$SspRoot,
@@ -125,6 +125,18 @@ if ([version]$version -ge [version]'0.89.1') {
              'pet/WebView2Loader.dll','pet/WebView2-LICENSE.txt','pet/WebView2-NOTICE.txt',
              'characters/tiara/character.json','characters/bindings.json','lib/shiori-default.json') {
         if (!(Test-Path -LiteralPath (Join-Path $current $asset) -PathType Leaf)) { throw "Missing asset: $asset" }
+    }
+    if ([version]$version -ge [version]'0.94.0') {
+        $expectedAdapters = @('Manage.mjs','README.md','codex/profile.cjs','codex/relay.mjs','dsh/profile.cjs','dsh/ukadesk-events.mjs')
+        $adaptersDir = Join-Path $current 'adapters'
+        if (@(Get-ChildItem -LiteralPath $adaptersDir -File -Recurse -Force).Count -ne $expectedAdapters.Count) {
+            throw 'Unexpected adapter files in the package.'
+        }
+        foreach ($entry in $expectedAdapters) {
+            $inZip = Get-FileHash -LiteralPath (Join-Path $adaptersDir $entry)
+            $inSource = Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "../adapters/$entry")
+            if ($inZip.Hash -ne $inSource.Hash) { throw "Adapter mismatch: $entry" }
+        }
     }
     $packs = @(Get-ChildItem -LiteralPath (Join-Path $current 'characters') -Directory)
     $person = Get-Content -LiteralPath (Join-Path $current 'characters/tiara/character.json') -Raw -Encoding UTF8 | ConvertFrom-Json

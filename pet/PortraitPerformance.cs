@@ -155,7 +155,7 @@ namespace UkagakaBangumi
 
         bool AutomaticRest
         {
-            get { return CanPerform && _autoPoses && _restPoses && _homeSkin.Pose.key == "default"; }
+            get { return !AssistantActive && !CompanionActive && CanPerform && _autoPoses && _restPoses && _homeSkin.Pose.key == "default"; }
         }
 
         static PortraitCue RestCue(double quiet, int hour)
@@ -181,7 +181,7 @@ namespace UkagakaBangumi
             }
             var next = PortraitCue.Home;
             if (AutomaticRest && _quietUntil <= now && !_inQuietPeriod && ChatterCanSpeak && !PanelOpen &&
-                _appearanceWindow == null && (ContextMenu == null || !ContextMenu.IsOpen))
+                _appearanceWindow == null && !DeskMenuOpen)
             {
                 next = _focusUntil > 0 ? PortraitCue.Focus : FocusActive ? PortraitCue.Rest :
                     RestCue(PortraitIdleSeconds, DateTime.Now.Hour);

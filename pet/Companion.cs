@@ -176,7 +176,7 @@ namespace UkagakaBangumi
 
         bool ChatterCanSpeak
         {
-            get { return IsVisible && !_closing && !_dragging && _speechPrompt==null && !BubbleReading && !CompanionReading &&
+            get { return IsVisible && !_closing && !DeskMenuOpen && !_dragging && _speechPrompt==null && !BubbleReading && !CompanionReading &&
                 _seq == null && !_recoverReminders && !_snoozeClaimPending && _pendingReminders.Count == 0 &&
                 _snoozeSettingsPending == 0 && _progressPending.Count == 0 && !_progressUndoPending; }
         }
@@ -185,9 +185,9 @@ namespace UkagakaBangumi
         {
             get
             {
-                return IsVisible && !IsHeld && !_reminderTrayOnly && !_dragging && !CompanionReading &&
+                return !FullscreenRemindersPaused && IsVisible && !IsHeld && !_reminderTrayOnly && !_dragging && !CompanionReading &&
                     _snoozeSettingsPending == 0 && _progressPending.Count == 0 && !_progressUndoPending &&
-                    !PanelOpen && (ContextMenu == null || !ContextMenu.IsOpen) &&
+                    !PanelOpen && !DeskMenuOpen &&
                     (!BubbleReading || (!_bubble.IsMouseOver && !_bubble.IsKeyboardFocusWithin &&
                         (_dailyPrompt == DailyPrompt.Duty || (_bubbleIsChatter && _choices.Visibility != Visibility.Visible))));
             }
@@ -243,7 +243,7 @@ namespace UkagakaBangumi
                 if (!SaveState()) { _newYearLetter = null; return; }
                 if (_companionTab == 4 || (_companionTab == 0 && _openStory == null)) RefreshCompanion();
             }
-            if (_newYearLetter.read || _newYearLetter.announced || !_idleChatter || AmbientQuiet ||
+            if (_newYearLetter.read || _newYearLetter.announced || !_idleChatter || FullscreenChatterPaused || AmbientQuiet ||
                 !_newYearLetter.received.StartsWith(now.Year.ToString(CultureInfo.InvariantCulture) + "-", StringComparison.Ordinal) ||
                 ReminderQuiet(ReadReminderSettings(), UnixNow())) return;
             _newYearLetter.announced = true;
@@ -641,43 +641,16 @@ namespace UkagakaBangumi
             if (_companionTab == 1) RefreshCompanion();
         }
 
-        Window UtilityWindow(string title, out StackPanel content)
+        static void BringUtilityForward(Window window)
         {
-            if (!IsVisible) ShowFromTray();
-            var panel = new StackPanel { Margin = new Thickness(18) };
-            var window = new Window
-            {
-                Owner = this, Title = title, Width = 414, MinWidth = 340, MaxHeight = Math.Max(230, CurrentWorkAreaDip().Height - 40),
-                SizeToContent = SizeToContent.Height, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                Background = ScheduleWash, FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
-                Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
-            };
-            window.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { e.Handled = true; window.Close(); } };
-            content = panel;
-            return window;
-        }
-
-        void UtilityText(Panel panel, string text, bool title = false)
-        {
-            var label = ScheduleText(text, title ? 19 : 13, title ? ScheduleInk : ScheduleMuted, title);
-            label.TextWrapping = TextWrapping.Wrap;
-            label.Margin = new Thickness(0, 0, 0, 9);
-            panel.Children.Add(label);
-        }
-
-        Button UtilityButton(Panel panel, string text, string id, Action action)
-        {
-            var button = BubbleButton(text, text, false);
-            AutomationProperties.SetAutomationId(button, id);
-            button.Click += delegate { action(); };
-            button.Margin = new Thickness(0, 0, 6, 6);
-            panel.Children.Add(button);
-            return button;
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            if (!window.IsVisible) window.Show();
+            window.Activate();
         }
 
         void OpenCompanion(bool recent)
         {
-            RecordQuickUse("companion");
+            RecordQuickUse(recent ? "recent" : "companion");
             OpenCompanionTab(recent ? 1 : 0);
         }
 
@@ -689,9 +662,14 @@ namespace UkagakaBangumi
             if (_companionWindow == null)
             {
                 _companionWindow = UtilityWindow("UkaDesk · 陪伴手账", out _companionContent);
+                PrepareJournal();
                 _companionWindow.Closed += delegate
                 {
                     if(!_speechIsBubble)StopCompanionSpeech("已停止朗读。");
+                    ClearJournalState();
+                    _journalToolbar = null;
+                    _journalScroll = null;
+                    _journalRoot = null;
                     _companionWindow = null;
                     _companionContent = null;
                     _companionTab = 0;
@@ -699,7 +677,7 @@ namespace UkagakaBangumi
                 RefreshCompanion();
                 _companionWindow.Show();
             }
-            else { RefreshCompanion(); _companionWindow.Activate(); }
+            else { RefreshCompanion(); BringUtilityForward(_companionWindow); }
         }
 
         CheckBox CompanionOption(Panel panel, string label, string id, bool value, Action<bool> change)
@@ -732,16 +710,8 @@ namespace UkagakaBangumi
             var panel = _companionContent;
             if (panel == null) return;
             if(_companionWindow!=null)_companionWindow.Title="UkaDesk · "+SpeakerName+"的陪伴手账";
+            ChangeJournalPage();
             panel.Children.Clear();
-            var tabs = new WrapPanel();
-            panel.Children.Add(tabs);
-            UtilityButton(tabs, "手账", "companion-home", () => OpenCompanion(false));
-            UtilityButton(tabs, "观看周报", "companion-watch-report", () => OpenCompanionTab(5));
-            UtilityButton(tabs, "最近台词", "companion-recent", () => OpenCompanion(true));
-            UtilityButton(tabs, "收藏", "companion-favorites", () => OpenCompanionTab(2));
-            UtilityButton(tabs, _newYearLetter != null && !_newYearLetter.read ? "来信（未读）" : "来信",
-                "companion-letter", () => OpenCompanionTab(4));
-            UtilityButton(tabs, "偏好", "companion-preferences", () => OpenCompanionTab(3));
             if(_profilesReadError)ProtectedArchiveControls(panel);
             if(_memoryNotice.Length>0){
                 var warning=ScheduleText(_memoryNotice,12,Tint("#963D40"));
@@ -756,89 +726,74 @@ namespace UkagakaBangumi
             }
             if (_companionTab == 4)
             {
-                ShowHolidayLetter(panel);
+                ShowHolidayLetter(JournalCard(panel));
                 return;
             }
             if (_companionTab == 3)
             {
-                UtilityText(panel, "陪伴偏好", true);
-                CompanionOption(panel, "启动问候和闲聊", "companion-idle-chatter", _idleChatter, value => { _idleChatter = value; SaveState(); });
-                CompanionOption(panel, "整点报时", "companion-hourly-chatter", _hourlyChatter, value => { _hourlyChatter = value; SaveState(); });
-                CompanionOption(panel, LiveRole?"按台词和互动自动播放表情与动作":"互动时临时换姿势", "companion-auto-poses", _autoPoses,
+                var behavior = JournalCard(panel);
+                JournalText(behavior, "问候与动作", 16, true);
+                CompanionOption(behavior, "启动问候和闲聊", "companion-idle-chatter", _idleChatter, value => { _idleChatter = value; SaveState(); });
+                CompanionOption(behavior, "整点报时", "companion-hourly-chatter", _hourlyChatter, value => { _hourlyChatter = value; SaveState(); });
+                CompanionOption(behavior, LiveRole?"按台词和互动自动播放表情与动作":"互动时临时换姿势", "companion-auto-poses", _autoPoses,
                     value => {
                         _autoPoses=value;
                         if(!value && HasPlayer && !_localPaused)_desktopMovie.Command("play:Idle:0");
                         ResetPortraitMotion();SaveState();
                     });
-                CompanionOption(panel, (PackVoice||LiveRole)?"空闲时允许休息":"默认姿势下自动阅读与休息", "companion-rest-poses", _restPoses,
+                CompanionOption(behavior, (PackVoice||LiveRole)?"空闲时允许休息":"默认姿势下自动阅读与休息", "companion-rest-poses", _restPoses,
                     value => { _restPoses = value; ResetPortraitMotion(); SaveState(); });
-                UtilityText(panel, LiveRole?"选择「换装与显示」可调整动态立绘的帧率和鼠标跟随。专注和临时安静时暂停闲聊与报时。":"当前使用静态或分层立绘。专注和临时安静时暂停闲聊与报时。");
-                if(LiveRole)VoiceOptions(panel);
-                CompanionSpeechOptions(panel);
+                UtilityText(behavior, (PackVoice||LiveRole)?"专注和临时安静时暂停闲聊与报时。":"关闭互动换姿后保留当前姿势。指定的表情、眉眼和口型优先。专注和临时安静时暂停闲聊与报时。");
+                if(PackVoice || LiveRole) {
+                    var voice = JournalCard(panel);
+                    JournalText(voice,"口型与自动朗读",16,true);
+                    VoiceOptions(voice);
+                    UtilityButton(voice,"调整帧率与鼠标跟随","companion-appearance",OpenAppearance);
+                }
+                CompanionSpeechOptions(JournalCard(panel));
                 return;
             }
             if (_companionTab == 1 || _companionTab == 2)
             {
-                bool favorites = _companionTab == 2;
-                var lines = favorites ? _favoriteLines : _recentLines;
-                UtilityText(panel, favorites ? "收藏台词 · " + lines.Count + " / " + FavoriteLimit : "最近台词", true);
-                if (lines.Count == 0) UtilityText(panel, "这里还没有台词。");
-                var status = ScheduleText("", 12, ScheduleMuted);
-                panel.Children.Add(status);
-                if (lines.Count > 0) UtilityButton(panel, "停止朗读", "companion-speech-stop", () => StopCompanionSpeech("已停止朗读。"));
-                for (int i = lines.Count - 1; i >= 0; i--)
-                {
-                    string line = lines[i];
-                    UtilityText(panel, line);
-                    var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-                    panel.Children.Add(actions);
-                    UtilityButton(actions, "复制", "companion-copy-" + i, () =>
-                    {
-                        try { Clipboard.SetText(line); status.Text = "已复制台词。"; }
-                        catch (System.Runtime.InteropServices.ExternalException) { status.Text = "剪贴板忙，请稍候重试。"; }
-                    });
-                    int generation=_roleRevision;
-                    UtilityButton(actions,"重播","companion-replay-"+i,()=>ReplayNotebookLine(line,generation,status));
-                    UtilityButton(actions, "朗读", "companion-speech-" + i, () => ReadCompanionLine(line, status));
-                    bool saved = _favoriteLines.Contains(line);
-                    var toggle = UtilityButton(actions, saved ? "取消收藏" : "收藏", "companion-favorite-" + i, () =>
-                    {
-                        if(generation==_roleRevision && ToggleCompanionFavorite(line,status))RefreshCompanion();
-                    });
-                    toggle.IsEnabled = saved || _favoriteLines.Count < FavoriteLimit;
-                }
+                ShowJournalLines(panel);
                 return;
             }
             if (_openStory == null)
             {
-                UtilityText(panel, SpeakerName+" · 陪伴手账", true);
-                if(Book!=null)UtilityText(panel,Book.description);
-                UtilityText(panel, "首次见面 " + UV("first_seen", "—") + "　·　好感 " + UI("affinity") + " / 100");
+                var summary = JournalCard(panel);
+                JournalText(summary,SpeakerName+" · 陪伴手账",19,true);
+                if(Book!=null)UtilityText(summary,Book.description);
+                JournalText(summary, "首次见面 " + UV("first_seen", "—") + "　·　好感 " + UI("affinity") + " / 100",14,true);
                 int stage = RelationshipStage;
                 var relations=Book!=null ? Book.levels : RelationshipNames;
-                UtilityText(panel, "关系 · " + relations[stage] + (stage + 1 < relations.Length ?
+                UtilityText(summary, "关系 · " + relations[stage] + (stage + 1 < relations.Length ?
                     "　距「" + relations[stage + 1] + "」还差 " + (RelationshipThresholds[stage + 1] - UI("affinity")) + " 点" : "　已达最高阶段"));
                 var today = AffinityToday();
-                UtilityText(panel, "今日好感 · 摸头与拥抱 +" + today.touch + " / 3　陪伴 +" + today.activity_points + " / 2　剧情 +" + today.story);
-                if (!string.IsNullOrEmpty(today.activity)) UtilityText(panel, "今日陪伴 · 已完成" + (today.activity == "tea" ? (PackVoice?VisitLabel:"喝茶") : (PackVoice?SharedTimer:"专注")));
+                UtilityText(summary, "今日好感 · 摸头与拥抱 +" + today.touch + " / 3　陪伴 +" + today.activity_points + " / 2　剧情 +" + today.story);
+                if (!string.IsNullOrEmpty(today.activity)) UtilityText(summary, "今日陪伴 · 已完成" + (today.activity == "tea" ? (PackVoice?VisitLabel:"喝茶") : (PackVoice?SharedTimer:"值日")));
                 var actions = new WrapPanel();
-                panel.Children.Add(actions);
-                UtilityButton(actions, VisitLabel, "companion-tea", InviteToTea);
+                summary.Children.Add(actions);
+                EmphasizeToolButton(UtilityButton(actions, VisitLabel, "companion-tea", InviteToTea));
                 UtilityButton(actions, SharedTimer, "companion-duty", () => OpenFocus(true));
                 UtilityButton(actions, "对白试演", "companion-dialogue", OpenDialoguePrototype);
+                var memories = JournalCard(panel);
+                JournalText(memories,"相伴记录",16,true);
                 DateTime meeting;
                 if (DateTime.TryParseExact(UV("first_seen", ""), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out meeting))
                 {
                     int days = (DateTime.Today - meeting).Days + 1;
-                    if (days > 0) UtilityText(panel, "今天是一起度过的第 " + days + " 天");
+                    if (days > 0) UtilityText(memories, "今天是一起度过的第 " + days + " 天");
                 }
                 if(PackVoice && (UI("ritual")==1||UI("ritual")==2))
-                    UtilityText(panel,"上次约定 · "+Book.options[UI("ritual")-1]+"　"+UV("ritual_date",""));
+                    UtilityText(memories,"上次约定 · "+Book.options[UI("ritual")-1]+"　"+UV("ritual_date",""));
                 string watched = Station?null:FirstCompletedEntry();
-                if (watched != null) UtilityText(panel, watched);
-                if (_firstDuty.Length > 0) UtilityText(panel, "第一次"+SharedTimer+" · " + _firstDuty);
+                if (watched != null) UtilityText(memories, watched);
+                if (_firstDuty.Length > 0) UtilityText(memories, "第一次"+SharedTimer+" · " + _firstDuty);
+                if (memories.Children.Count == 1) UtilityText(memories,"完成一次共同专注后，这里会留下第一次的日期。");
+                var stories = JournalCard(panel);
+                JournalText(stories,"故事",16,true);
                 string lampStatus = _lastLamp == null ? "未读" : FinishedLampChoice == 0 ? "继续阅读" : "回看";
-                UtilityButton(panel, EpisodeTitle + "　·　" + lampStatus, "last-lamp", OpenLampStory);
+                UtilityButton(stories, EpisodeTitle + "　·　" + lampStatus, "last-lamp", OpenLampStory);
                 foreach (var story in ActiveStories)
                 {
                     int step;
@@ -847,21 +802,23 @@ namespace UkagakaBangumi
                     string status = !unlocked ? "好感 " + story.RequiredAffinity + " 解锁" : !started ? "未读" : step == 0 ? "继续" : "回看";
                     var item = story;
                     int ownerRevision=_roleRevision;
-                    UtilityButton(panel, story.Title + "　·　" + status, story.Id, () => OpenShort(item,ownerRevision)).IsEnabled = unlocked;
+                    UtilityButton(stories, story.Title + "　·　" + status, story.Id, () => OpenShort(item,ownerRevision)).IsEnabled = unlocked;
                 }
                 return;
             }
             var current = _openStory;
+            UtilityButton(panel,"返回手账","companion-story-back",()=>OpenCompanion(false)).HorizontalAlignment=HorizontalAlignment.Left;
+            panel = JournalCard(panel);
             int progress;
             _storyProgress.TryGetValue(current.Id, out progress);
             UtilityText(panel, current.Title, true);
             if (!PackVoice && current.RequiredAffinity > 0) AddStoryIllustration(panel, current.Id, current.Title);
-            UtilityText(panel, current.Opening);
+            JournalText(panel,current.Opening,15);
             if (progress > 0)
             {
                 UtilityText(panel, "你的选择 · " + (progress == 1 ? current.First : current.Second));
                 if (current.Id == "president-note") UtilityText(panel, SpeakerName+"的便笺", true);
-                UtilityText(panel, progress == 1 ? current.FirstEnding : current.SecondEnding);
+                JournalText(panel, progress == 1 ? current.FirstEnding : current.SecondEnding,15);
             }
             else
             {
@@ -928,20 +885,22 @@ namespace UkagakaBangumi
 
         void ShowCompanionReport(StackPanel panel)
         {
-            UtilityText(panel, "本地观看周报", true);
+            var heading = JournalCard(panel);
+            JournalText(heading,"本地观看周报",16,true);
             var report = new StackPanel();
             var controls = new WrapPanel();
-            panel.Children.Add(controls);
+            heading.Children.Add(controls);
             panel.Children.Add(report);
             UtilityButton(controls, "刷新本周", "companion-report-refresh", RefreshCompanion);
             UtilityButton(controls, "在网页查看记录", "companion-report-web", () => OpenWebPanel("?tab=library&report=1"));
-            UtilityText(report, "正在读取本机观看记录…");
+            UtilityText(JournalCard(report), "正在读取本机观看记录…");
+            int generation = _roleRevision;
             Action<CompanionWatchReport> show = result =>
             {
-                if (_companionTab != 5 || _companionContent == null || !_companionContent.Children.Contains(report)) return;
+                if (generation != _roleRevision || _companionTab != 5 || _companionContent == null || !_companionContent.Children.Contains(report)) return;
                 report.Children.Clear();
                 if (result == null || !result.ok)
-                    UtilityText(report, "暂时读不到观看记录，可点「刷新本周」重试。");
+                    UtilityText(JournalCard(report), "暂时读不到观看记录，可点「刷新本周」重试。");
                 else DisplayCompanionReport(report, result);
             };
             if (_selfTest) { show(null); return; }
@@ -959,24 +918,27 @@ namespace UkagakaBangumi
             var points = report.milestones;
             string summary = report.from + " 至 " + report.to + "（北京时间）\n本周净记 " + report.count + " 集" +
                 (points == null ? "。" : "，有 " + points.watching_days + " 天记了观看进度。");
-            UtilityText(panel, summary);
+            var overview = JournalCard(panel);
+            JournalText(overview,summary,15,true);
             if (report.mode != null)
             {
                 int airing, catchup, rewatch;
                 report.mode.TryGetValue("airing", out airing);
                 report.mode.TryGetValue("catchup", out catchup);
                 report.mode.TryGetValue("rewatch", out rewatch);
-                UtilityText(panel, "追连载 " + airing + " 集 · 补番 " + catchup + " 集 · 重看 " + rewatch + " 集");
+                UtilityText(overview, "追连载 " + airing + " 集 · 补番 " + catchup + " 集 · 重看 " + rewatch + " 集");
             }
             if (report.completed != null && report.completed.Count > 0)
             {
-                UtilityText(panel, "本周看完 " + report.completed.Count + " 次", true);
+                var completed = JournalCard(panel);
+                JournalText(completed, "本周看完 " + report.completed.Count + " 次",16,true);
                 for (int i = 0; i < Math.Min(5, report.completed.Count); i++)
-                    UtilityText(panel, report.completed[i].title + " · " + report.completed[i].date);
+                    UtilityText(completed, report.completed[i].title + " · " + report.completed[i].date);
             }
             if (points != null)
             {
-                UtilityText(panel, "追番里程碑", true);
+                panel = JournalCard(panel);
+                JournalText(panel, "追番里程碑",16,true);
                 if (points.first_watch != null) UtilityText(panel, "最早一笔保留的观看记录 · " + points.first_watch);
                 if (points.first_completion != null)
                     UtilityText(panel, "首次看完 · " + points.first_completion.title + " · " + points.first_completion.date);
@@ -986,15 +948,20 @@ namespace UkagakaBangumi
             }
             var actions = new WrapPanel();
             var status = ScheduleText("", 12, ScheduleMuted);
-            panel.Children.Add(actions);
-            panel.Children.Add(status);
-            UtilityButton(actions, "朗读周报", "companion-report-speech", () => ReadCompanionLine(summary, status));
+            int revision = _roleRevision;
+            overview.Children.Add(actions);
+            overview.Children.Add(status);
+            UtilityButton(actions, "朗读周报", "companion-report-speech", () => {
+                if(revision==_roleRevision) ReadCompanionLine(summary, status);
+            });
             Button favorite = null;
             favorite = UtilityButton(actions, _favoriteLines.Contains(summary) ? "取消收藏" : "收藏周报摘要",
                 "companion-report-favorite", () =>
                 {
-                    if (ToggleCompanionFavorite(summary, status))
+                    if (revision==_roleRevision && ToggleCompanionFavorite(summary, status)) {
                         favorite.Content = _favoriteLines.Contains(summary) ? "取消收藏" : "收藏周报摘要";
+                        AutomationProperties.SetName(favorite,(string)favorite.Content);
+                    }
                 });
         }
 
@@ -1010,21 +977,23 @@ namespace UkagakaBangumi
             if (!_newYearLetter.read)
             {
                 var status = ScheduleText("", 12, ScheduleMuted);
-                UtilityButton(panel, "拆开信封", "companion-letter-read", () =>
+                int generation = _roleRevision;
+                EmphasizeToolButton(UtilityButton(panel, "拆开信封", "companion-letter-read", () =>
                 {
+                    if(generation!=_roleRevision || _newYearLetter==null || _newYearLetter.read)return;
                     _newYearLetter.read = true;
                     if (SaveState()) RefreshCompanion();
                     else { _newYearLetter.read = false; status.Text = "暂时无法保存，请稍候重试。"; }
-                });
+                }));
                 panel.Children.Add(status);
                 return;
             }
             if(Book!=null){
-                foreach(var paragraph in Book.letter)UtilityText(panel,paragraph);
-                UtilityText(panel,SpeakerName);
+                foreach(var paragraph in Book.letter)JournalText(panel,paragraph,15);
+                JournalText(panel,SpeakerName,14,true).HorizontalAlignment=HorizontalAlignment.Right;
                 return;
             }
-            UtilityText(panel, "新年好。");
+            UtilityText(panel, "邻座，新年好。");
             UtilityText(panel, "我翻到去年的记录簿，发现有几格还是空的。本来想顺手填上，想了想，又把笔放回去了。那几天也许只是想休息。这样也很好。");
             UtilityText(panel, "今年的第一页，我给你留了一整行。想追什么，什么时候看，都等你自己写。今天先喝杯茶吧，水刚烧开。");
             UtilityText(panel, SpeakerName);
@@ -1081,7 +1050,7 @@ namespace UkagakaBangumi
 
         bool FocusActive { get { return _focusUntil > 0 || _focusPausedSeconds > 0; } }
         bool AmbientQuiet { get { return FocusActive || _quietUntil > UnixNow(); } }
-        bool AmbientDialogueQuiet { get { return AmbientQuiet || ReminderQuiet(ReadReminderSettings(), UnixNow()); } }
+        bool AmbientDialogueQuiet { get { return FullscreenChatterPaused || AmbientQuiet || ReminderQuiet(ReadReminderSettings(), UnixNow()); } }
 
         void OpenFocus(bool duty = false)
         {
@@ -1089,11 +1058,19 @@ namespace UkagakaBangumi
             if (_focusWindow == null)
             {
                 _focusWindow = UtilityWindow("UkaDesk · 专注与安静", out _focusContent);
-                _focusWindow.Closed += delegate { _focusWindow = null; _focusContent = null; _focusStatus = null; };
+                _focusWindow.Width = 462;
+                _focusWindow.MinWidth = 385;
+                _focusContent.Margin = new Thickness(14,14,14,4);
+                _focusWindow.Closed += delegate {
+                    _focusWindow = null; _focusContent = null; _focusStatus = null;
+                    _quietStatus = _focusDetail = null;
+                    _focusProgress = null;
+                    _focusMinutesDraft = null;
+                };
                 RefreshFocus();
                 _focusWindow.Show();
             }
-            else { RefreshFocus(); _focusWindow.Activate(); }
+            else { RefreshFocus(); BringUtilityForward(_focusWindow); }
         }
 
         void FocusChanged()
@@ -1136,22 +1113,38 @@ namespace UkagakaBangumi
             FocusChanged();
         }
 
+        TextBlock _quietStatus, _focusDetail;
+        ProgressBar _focusProgress;
+        string _focusMinutesDraft;
+
         void RefreshFocus()
         {
             var panel = _focusContent;
             if (panel == null) return;
             panel.Children.Clear();
-            UtilityText(panel, (FocusActive ? _focusDuty : _chooseDuty) ? (FocusActive && _focusOwner!=_who ? "与 "+RoleName(_focusOwner)+" 的专注" : SharedTimer) : "专注与安静", true);
-            _focusStatus = ScheduleText("", 20, ScheduleInk, true);
-            _focusStatus.Margin = new Thickness(0, 0, 0, 10);
+            var clock = JournalCard(panel);
+            JournalText(clock,(FocusActive ? _focusDuty : _chooseDuty) ?
+                (FocusActive && _focusOwner!=_who ? "与 "+RoleName(_focusOwner)+" 的专注" : SharedTimer) : "专注计时",16,true);
+            _focusStatus = JournalText(clock,"",FocusActive ? 27 : 14,true);
+            if (!SystemParameters.HighContrast) _focusStatus.Foreground = ToolsAccent;
             AutomationProperties.SetAutomationId(_focusStatus, "focus-status");
-            panel.Children.Add(_focusStatus);
-            UpdateFocusLabel();
-            var buttons = new WrapPanel();
-            panel.Children.Add(buttons);
+            _focusProgress = null;
             if (FocusActive)
             {
-                UtilityButton(buttons, _focusUntil > 0 ? "暂停" : "继续", "focus-pause", ToggleFocusPause);
+                _focusMinutesDraft = null;
+                _focusProgress = new ProgressBar { Minimum=0,Maximum=Math.Max(1,_focusMinutes*60),
+                    Height=6,Margin=new Thickness(0,1,0,9) };
+                if (!SystemParameters.HighContrast) {
+                    _focusProgress.Foreground = ToolsAccent;
+                    _focusProgress.Background = ToolsTint;
+                    _focusProgress.BorderThickness = new Thickness(0);
+                }
+                AutomationProperties.SetName(_focusProgress,"已完成的专注时长（秒）");
+                AutomationProperties.SetAutomationId(_focusProgress,"focus-progress");
+                clock.Children.Add(_focusProgress);
+                var buttons = new WrapPanel();
+                clock.Children.Add(buttons);
+                EmphasizeToolButton(UtilityButton(buttons, _focusUntil > 0 ? "暂停" : "继续", "focus-pause", ToggleFocusPause));
                 UtilityButton(buttons, "结束计时", "focus-end", () =>
                 {
                     _focusUntil = 0;
@@ -1162,47 +1155,82 @@ namespace UkagakaBangumi
             }
             else
             {
-                UtilityButton(buttons, (_chooseDuty ? SharedTimer+" " : "开始 ") + _focusMinutes + " 分钟", "focus-last-duration", () => StartFocus(_focusMinutes));
-                var minutes = new TextBox { Text = _focusMinutes.ToString(CultureInfo.InvariantCulture),
-                    Width = 55, Margin = new Thickness(0, 0, 6, 6), VerticalContentAlignment = VerticalAlignment.Center };
+                var presets = new System.Windows.Controls.Primitives.UniformGrid { Rows=1,Columns=4 };
+                clock.Children.Add(presets);
+                foreach(int minutesOption in new[]{15,25,45,60}) {
+                    int selected = minutesOption;
+                    var option = UtilityButton(presets,selected+" 分钟","focus-preset-"+selected,()=>StartFocus(selected));
+                    option.Padding = new Thickness(3,4,3,4);
+                    AutomationProperties.SetName(option,"开始专注 "+selected+" 分钟");
+                }
+                var buttons = new WrapPanel();
+                clock.Children.Add(buttons);
+                var last = UtilityButton(buttons,"沿用 "+_focusMinutes+" 分钟","focus-last-duration",()=>StartFocus(_focusMinutes));
+                last.ToolTip="按上次的时长开始";
+                EmphasizeToolButton(last);
+                var minutes = new TextBox { Text = _focusMinutesDraft ?? _focusMinutes.ToString(CultureInfo.InvariantCulture),
+                    Width = 62, Margin = new Thickness(6, 0, 6, 6), VerticalContentAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetName(minutes, "自订分钟数");
                 AutomationProperties.SetAutomationId(minutes, "focus-minutes");
                 buttons.Children.Add(minutes);
-                var status = ScheduleText("", 12, ScheduleMuted);
-                UtilityButton(buttons, "自订分钟", "focus-custom", () =>
+                var unit = JournalText(buttons,"分钟",13);
+                unit.VerticalAlignment=VerticalAlignment.Center;
+                unit.Margin=new Thickness(0,0,8,6);
+                var status = ScheduleText("", 12, SystemParameters.HighContrast?SystemColors.WindowTextBrush:Tint("#963D40"));
+                status.Visibility=Visibility.Collapsed;
+                AutomationProperties.SetAutomationId(status,"focus-validation");
+                minutes.TextChanged += delegate { _focusMinutesDraft=minutes.Text; status.Visibility=Visibility.Collapsed; };
+                Action startCustom = () =>
                 {
                     int value;
                     if (int.TryParse(minutes.Text, out value) && value >= 1 && value <= 180) StartFocus(value);
-                    else status.Text = "请输入 1–180 分钟。";
-                });
-                panel.Children.Add(status);
+                    else { status.Text = "请输入 1–180 的整数。"; status.Visibility=Visibility.Visible; minutes.Focus(); minutes.SelectAll(); }
+                };
+                UtilityButton(buttons, "自订并开始", "focus-custom", startCustom);
+                minutes.KeyDown += (s,e) => {
+                    if(e.Key==Key.Enter){e.Handled=true;startCustom();}
+                };
+                clock.Children.Add(status);
             }
+            _focusDetail = JournalText(clock,"",12);
+            AutomationProperties.SetAutomationId(_focusDetail,"focus-detail");
             bool quiet = _quietUntil > UnixNow();
+            var silence = JournalCard(panel);
+            JournalText(silence,"临时安静",16,true);
+            _quietStatus = JournalText(silence,"",quiet ? 14 : 13,quiet);
+            AutomationProperties.SetAutomationId(_quietStatus,"focus-quiet-status");
+            if(quiet && !SystemParameters.HighContrast)_quietStatus.Foreground=ToolsAccent;
+            UpdateFocusLabel();
             var quietOptions = new WrapPanel();
-            panel.Children.Add(quietOptions);
+            silence.Children.Add(quietOptions);
             foreach (int minutes in new[] { 15, 30, 60 })
             {
                 int selected = minutes;
-                UtilityButton(quietOptions, "安静 " + minutes + " 分钟", "focus-quiet-" + minutes, () =>
+                var quietButton = UtilityButton(quietOptions, minutes + " 分钟", "focus-quiet-" + minutes, () =>
                 {
                     SetTemporaryQuiet(selected, UnixNow());
                     FocusChanged();
                 });
+                quietButton.ToolTip="从现在开始安静 "+minutes+" 分钟";
+                AutomationProperties.SetName(quietButton,"安静 "+minutes+" 分钟");
             }
             if (quiet) UtilityButton(quietOptions, "取消临时安静", "focus-quiet-cancel", () =>
             {
                 SetTemporaryQuiet(0, UnixNow());
                 FocusChanged();
             });
-            UtilityText(panel, "专注期间暂停闲聊和报时，开播与补番提醒排队等候。临时安静和计划免打扰期间的提醒会记入提醒记录。");
-            var tray = new CheckBox { Content = "开播与补番提醒只走托盘", IsChecked = _reminderTrayOnly, Foreground = ScheduleInk };
+            if(quiet)JournalText(silence,"安静期间的开播和补番提醒只记入记录，重新选择时长会从现在起算。",12);
+            var notifications = JournalCard(panel);
+            JournalText(notifications,"提醒方式",16,true);
+            var tray = new CheckBox { Content = "开播与补番提醒只走托盘", IsChecked = _reminderTrayOnly,
+                Foreground = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : ScheduleInk, Margin = new Thickness(0,0,0,6) };
             AutomationProperties.SetAutomationId(tray, "focus-tray-only");
             tray.Checked += delegate { _reminderTrayOnly = true; SaveState(); };
             tray.Unchecked += delegate { _reminderTrayOnly = false; SaveState(); };
-            panel.Children.Add(tray);
-            UtilityText(panel, "托盘模式全天生效。单番静音和免打扰优先于开播通知。");
+            notifications.Children.Add(tray);
+            JournalText(notifications,"全天生效，仍遵守单番静音和计划免打扰。",12);
             var reminders = new WrapPanel();
-            panel.Children.Add(reminders);
+            notifications.Children.Add(reminders);
             UtilityButton(reminders, ReminderCenterMenuLabel, "focus-reminder-center", OpenReminderCenter);
             UtilityButton(reminders, "提醒设置", "focus-reminder-settings", () => OpenWebPanel("?reminder-settings=1"));
         }
@@ -1210,11 +1238,18 @@ namespace UkagakaBangumi
         void UpdateFocusLabel()
         {
             if (_focusStatus == null) return;
-            int seconds = _focusUntil > 0 ? (int)Math.Max(0, _focusUntil - UnixNow()) : _focusPausedSeconds;
+            long now = UnixNow();
+            int seconds = _focusUntil > 0 ? (int)Math.Max(0, _focusUntil - now) : _focusPausedSeconds;
             string remaining = (seconds / 60).ToString("00") + ":" + (seconds % 60).ToString("00");
-            _focusStatus.Text = (FocusActive ? (_focusUntil > 0 ? "剩余 " : "已暂停 ") + remaining : "计时待命") +
-                (_quietUntil > UnixNow() ? "\n临时安静至 " + ReminderClock(_quietUntil) + "（北京时间）" : "") +
+            _focusStatus.Text = FocusActive ? (_focusUntil > 0 ? "剩余 " : "已暂停 ") + remaining : "选择时长即可开始";
+            if (_focusProgress != null) _focusProgress.Value = Math.Max(0,_focusProgress.Maximum-seconds);
+            bool quiet = _quietUntil > now;
+            _focusDetail.Text = (_focusUntil>0 ? "预计结束 "+ReminderClock(_focusUntil)+"（北京时间）\n" : "") +
+                (FocusActive && quiet ? "安静期间只记录提醒，专注计时可继续。" :
+                "专注和暂停时停止闲聊与报时，开播和补番提醒排队等候。") +
                 (_pendingReminders.Count > 0 ? "\n" + _pendingReminders.Count + " 条提醒排队中" : "");
+            _quietStatus.Text = quiet ? "安静至 "+ReminderClock(_quietUntil)+"（北京时间）" :
+                "暂停闲聊和报时，开播与补番提醒只记入记录。";
         }
 
         void TickFocus()
@@ -1253,7 +1288,7 @@ namespace UkagakaBangumi
             if (gain > 0) line.Text += "\n好感 +" + gain;
             if (_reminderTrayOnly || !ChatterCanSpeak)
             {
-                Notify("UkaDesk · 专注结束", line.Text);
+                Notify("UkaDesk · 值日结束", line.Text);
                 return;
             }
             SayDailyPrompt(DailyPrompt.Duty, line,

@@ -97,7 +97,6 @@
 │  ├─ switch_shell.mjs    # 在两套立绘之间切换
 │  ├─ build_shell.mjs     # ComfyUI 原图 → 384x576 透明 PNG
 │  ├─ comfy_gen.mjs       # 调本地 ComfyUI 生成底图
-│  ├─ comfy_basori.mjs    # 带 LoRA 的角色生成（预设风格组）
 │  ├─ comfy_faces.mjs     # img2img 做表情差分
 │  ├─ comfy_face_edit.mjs # 只改脸（裁脸 → img2img → 贴回）
 │  ├─ ImageTool.cs/.exe   # 图像工具（去底、缩放、贴回）
@@ -578,7 +577,6 @@ SSP 的场记本按快照展示。观看进度在桌宠或网页面板记录。
 | `node tools/import_shell.mjs` | 导入外部立绘 | `--from` `--to` `--map` `--crop` `--credit` |
 | `node tools/build_shell.mjs` | ComfyUI 原图 → shell PNG | `--only happy` |
 | `node tools/comfy_gen.mjs` | 本地 ComfyUI 生成 | `--name` `--prompt` `--seed` `--batch` |
-| `node tools/comfy_basori.mjs` | 带 LoRA 的角色生成 | `--n` `--preset` `--faces` |
 | `node tools/comfy_faces.mjs` | 整张 img2img 差分 | `--base` `--only` `--denoise` |
 | `node tools/comfy_face_edit.mjs` | 只改脸 | `--src` `--box` `--face` `--denoise` |
 | `node tools/probe_bangumi.mjs` | Bangumi API 探针（一次性） | `--user` `--subject` |

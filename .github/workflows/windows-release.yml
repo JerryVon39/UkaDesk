@@ -10,7 +10,7 @@ on:
       previous_version:
         description: Published portable version used for migration (without v)
         required: true
-        default: '0.73.1'
+        default: '0.89.1'
         type: string
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      PREVIOUS_VERSION: ${{ inputs.previous_version || '0.73.1' }}
+      PREVIOUS_VERSION: ${{ inputs.previous_version || '0.89.1' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -29,6 +29,8 @@ jobs:
           node-version: '24'
       - name: Check clean sources
         run: node tools/ci.mjs
+      - name: Check local agent events using synthetic data
+        run: ./test/agent/check.ps1
       - name: Prepare isolated Chrome for Testing
         run: node tools/setup_ui_browser.mjs
       - name: Check panel interactions in guest mode

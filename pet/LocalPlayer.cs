@@ -16,13 +16,8 @@ namespace UkagakaBangumi
         // Live skins are enumerated from the validated character catalog.
         int _localIdx=-1, _surfaceGeneration;
         LocalSurface _desktopMovie;
-        bool _localPaused, _localFailed, _tryLocal, _previewOriginal;
-        internal void OpenOriginalGallery(){
-            if(_closing)return;
-            if(_appearanceWindow!=null){_appearanceWindow.Activate();return;}
-            _previewOriginal=true;
-            try{OpenAppearance();}finally{_previewOriginal=false;}
-        }
+        bool _localPaused, _localFailed;
+        internal void OpenOriginalGallery() { OpenAppearanceAt(AppearanceTarget.OriginalTrial); }
         bool HasPlayer { get { return _desktopMovie!=null && _desktopMovie.Ready; } }
         // The player and all replay paths must agree. A synthetic Idle
         // between two clips would throw away the outgoing pose and velocity.
@@ -33,11 +28,7 @@ namespace UkagakaBangumi
 
         internal void OpenLocalGallery()
         {
-            if(_closing)return;
-            if(_appearanceWindow!=null){_appearanceWindow.Activate();return;}
-            _tryLocal=true;
-            try { OpenAppearance(); }
-            finally { _tryLocal=false; }
+            OpenAppearanceAt(AppearanceTarget.LocalTrial);
         }
 
         static LocalSurface OpenLocalSurface(Panel holder,int idx,bool preview,Action<string> report)
@@ -62,7 +53,7 @@ namespace UkagakaBangumi
         void FollowActiveView(){
             _desktopMovie.Follow(_art,Packs.Players[_localIdx].half, () => !_dragging && !_closing && IsVisible && !_localPaused
                 && !_powerSave && !ReducePetMotion && _appearanceWindow==null && _desktopMovie!=null);
-            _desktopMovie.Configure(_playerFps,_followMode);
+            _desktopMovie.Configure(EffectivePlayerFps,_followMode);
         }
         // Reframe only the same loaded, declared rig within a single owner.
         // In particular this must not cancel a typed line or a Windows voice.
@@ -194,7 +185,11 @@ namespace UkagakaBangumi
             int charIndex;
             string[] ClipIds=new string[0], ClipLabels=new string[0];
             PackView sampleSkin;
-            WrapPanel clipRow,performanceRow;
+            Panel clipRow,performanceRow;
+            readonly Button trialMode;
+            readonly StackPanel samplesPane = new StackPanel { Visibility = Visibility.Collapsed };
+            readonly ListBox lineList = new ListBox { MaxHeight = 86, BorderBrush = ScheduleLine, Padding = new Thickness(2) };
+            readonly TextBlock trialHeading;
             Image fallbackImage;
             ShellSkin samplePoster;
             ImageSource originalImage;
@@ -241,6 +236,8 @@ namespace UkagakaBangumi
                     if(phrases.Items.Count>=18)break;
                 }
                 if(phrases.Items.Count==0)phrases.Items.Add(b.sampleText);
+                lineList.Items.Clear();
+                foreach(string text in phrases.Items) lineList.Items.Add(text);
                 phrases.SelectedIndex=0;
                 string cached;
                 if(editedText.TryGetValue(editedRole,out cached) && !String.IsNullOrWhiteSpace(cached))phrases.Text=cached;
@@ -356,30 +353,42 @@ namespace UkagakaBangumi
 
 
 
-            public LocalPreview(PetWindow window,StackPanel wardrobe,Panel preview,TextBlock hint,AppearanceDraft draft)
+            public LocalPreview(PetWindow window,StackPanel wardrobe,StackPanel theater,Panel preview,TextBlock fps,TextBlock hint,AppearanceDraft draft)
             {
                 this.owner=window;this.preview=preview;status=hint; this.draft=draft;
                 controls=new StackPanel{Visibility=Visibility.Collapsed};
-                var row=clipRow=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
-                clips=AppearanceOptions("内置动作","local-clip",ClipLabels,0);
-                clips.Width=176;clips.Margin=new Thickness(0,2,8,8); row.Children.Add(clips);
+                var heading = new DockPanel();
+                trialMode = owner.UtilityButton(heading,"进入试演","wardrobe-trial-mode",delegate
+                {
+                    if (samplesPane.Visibility == Visibility.Visible) TrialMode(false);
+                    else FocusTrial();
+                });
+                DockPanel.SetDock(trialMode,Dock.Right);
+                trialHeading = WardrobeLabel(heading,"台词与动作",true);
+                trialHeading.VerticalAlignment = VerticalAlignment.Center;
+                controls.Children.Add(heading);
+                var row = new DockPanel();
+                clipRow = row;
+                clips=AppearanceOptions("原模型动作","local-clip",ClipLabels,0);
+                clips.Margin=new Thickness(0,0,8,8);
                 play=owner.UtilityButton(row,"播放动作","local-play",delegate{
                     CloseSample();
                     if(player!=null && player.Ready && clips.SelectedIndex>=0)
                         player.Command("play:"+ClipIds[clips.SelectedIndex]);
                 });
-                meter=ScheduleText("",12,ScheduleMuted);
-                meter.VerticalAlignment=VerticalAlignment.Center;
-                AutomationProperties.SetAutomationId(meter,"local-live-fps");
-                row.Children.Add(meter);
-                var performance=performanceRow=new WrapPanel {VerticalAlignment=VerticalAlignment.Center};
+                DockPanel.SetDock(play,Dock.Right);
+                row.Children.Add(clips);
+                meter=fps;
+                var performance = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+                performanceRow = performance;
                 var rate=AppearanceOptions("目标帧率","local-rate",PlaybackRates.Select(n=>n+" FPS"),Array.IndexOf(PlaybackRates,draft.Rate));
                 var follow=AppearanceOptions("跟随鼠标","local-pointer",FollowLabels,draft.Follow);
-                rate.Width=88;follow.Width=76;
-                performance.Children.Add(new TextBlock{ Text="目标帧率",Margin=new Thickness(0,3,8,0) });
-                performance.Children.Add(rate);
-                performance.Children.Add(new TextBlock{Text="跟随鼠标",Margin=new Thickness(16,3,8,0)});
-                performance.Children.Add(follow);
+                var speed = new StackPanel { Margin = new Thickness(0,0,5,0) };
+                var tracking = new StackPanel { Margin = new Thickness(5,0,6,0) };
+                WardrobeLabel(speed, "目标帧率"); speed.Children.Add(rate);
+                WardrobeLabel(tracking, "跟随鼠标"); tracking.Children.Add(follow);
+                performance.Children.Add(speed);
+                performance.Children.Add(tracking);
                 SelectionChangedEventHandler changed=delegate{
                     if(rate.SelectedIndex<0||follow.SelectedIndex<0)return;
                     draft.Rate=PlaybackRates[rate.SelectedIndex]; draft.Follow=follow.SelectedIndex;
@@ -388,16 +397,15 @@ namespace UkagakaBangumi
                     if(Refresh!=null)Refresh();
                 };
                 rate.SelectionChanged+=changed;follow.SelectionChanged+=changed;
-                controls.Children.Add(performance);
-                controls.Children.Add(row);
-                var sentenceRow=new WrapPanel();
+                var sentenceRow=new DockPanel();
                 phrases=AppearanceOptions("试演台词，可编辑","local-sample",new string[0],-1);
                 phrases.IsEditable=true;
                 phrases.IsTextSearchEnabled=false;
-                phrases.Width=244; phrases.Margin=new Thickness(0,2,8,6);
+                phrases.Margin=new Thickness(0,0,8,8);
                 phrases.ToolTip="可以输入自己的台词。只在本机预览，不保存，不朗读。";
-                sentenceRow.Children.Add(phrases);
                 perform=owner.UtilityButton(sentenceRow,"试说台词","local-speak",TrialLine);
+                DockPanel.SetDock(perform,Dock.Right);
+                sentenceRow.Children.Add(phrases);
                 expiry.Tick+=delegate{
                     expiry.Stop();
                     if(sampleCard!=null && !sampleCard.Pinned && !balloon.IsMouseOver && !balloon.IsKeyboardFocusWithin)CloseSample();
@@ -413,8 +421,38 @@ namespace UkagakaBangumi
                     }
                 };
                 controls.Children.Add(sentenceRow);
-                wardrobe.Children.Insert(wardrobe.Children.IndexOf(preview),controls);
-                wardrobe.Children.Insert(wardrobe.Children.IndexOf(preview),balloon);
+                WardrobeLabel(samplesPane,"选一句带入输入框，也可以自己写。试演静音，不写入手账。");
+                AutomationProperties.SetName(lineList,"可试演的台词");
+                AutomationProperties.SetAutomationId(lineList,"wardrobe-trial-lines");
+                ScrollViewer.SetHorizontalScrollBarVisibility(lineList,ScrollBarVisibility.Disabled);
+                lineList.SelectionChanged += delegate
+                {
+                    if (lineList.SelectedIndex >= 0) phrases.SelectedIndex = lineList.SelectedIndex;
+                };
+                lineList.Margin = new Thickness(0,0,6,9);
+                samplesPane.Children.Add(lineList);
+                controls.Children.Add(samplesPane);
+                controls.Children.Add(row);
+                controls.Children.Add(performance);
+                wardrobe.Children.Add(controls);
+                theater.Children.Insert(0,balloon);
+            }
+            public void TrialMode(bool show)
+            {
+                samplesPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                performanceRow.Visibility = show ? Visibility.Collapsed : clipRow.Visibility;
+                trialHeading.Text = show ? "本机试演" : "台词与动作";
+                trialHeading.Foreground = show ? WardrobeAccent : ScheduleInk;
+                trialMode.Content = show ? "返回换装" : "进入试演";
+                AutomationProperties.SetName(trialMode,trialMode.Content.ToString());
+            }
+            public bool FocusTrial()
+            {
+                if (controls.Visibility != Visibility.Visible) return false;
+                TrialMode(true);
+                phrases.BringIntoView();
+                phrases.Focus();
+                return true;
             }
             public void Show(PackView view,ShellSkin poster,Image fallback,bool reduced)
             {
@@ -423,8 +461,9 @@ namespace UkagakaBangumi
                 meter.Text=""; controls.Visibility=Visibility.Visible;play.IsEnabled=false;clips.IsEnabled=false;
                 int viewId=++modelVersion;
                 FillSamples(view);
-                clipRow.Visibility=performanceRow.Visibility=idx<0?Visibility.Collapsed:Visibility.Visible;
-                clips.Items.Clear();ClipIds=ClipLabels=new string[0];
+                clipRow.Visibility=idx<0?Visibility.Collapsed:Visibility.Visible;
+                performanceRow.Visibility = samplesPane.Visibility == Visibility.Visible ? Visibility.Collapsed : clipRow.Visibility;
+                clips.Items.Clear();
                 if(idx>=0){
                     var mapped=view.Owner.motions.clips;
                     ClipIds=mapped.Keys.Where(view.HasClip).Concat(view.Rig.clips.Where(x=>!mapped.ContainsKey(x))).Concat(new[]{"Idle:0"}).Distinct().ToArray();
@@ -437,7 +476,7 @@ namespace UkagakaBangumi
                 if(still){
                     status.Text="静态预览。点「试说台词」可以看气泡和断行。";return;
                 }
-                status.Text="正在载入动态立绘…";
+                status.Text="正在从本机打开模型…";
                 var holder=new Grid { Height=254,Width=195,HorizontalAlignment=HorizontalAlignment.Center,IsHitTestVisible=false };
                 preview.Children.Add(holder);
                 player=OpenLocalSurface(holder,idx,true,delegate(string msg){
@@ -458,7 +497,7 @@ namespace UkagakaBangumi
                         if(sampleCard!=null){sampleCard.Render(spoken.Length);FinishTrial();}
                         perform.IsEnabled=true;phrases.IsEnabled=true;
                         fallback.Opacity=1;play.IsEnabled=false;clips.IsEnabled=false;
-                        status.Text="动态立绘暂时不可用，仍可试说台词并预览气泡。";
+                        status.Text="模型暂时不可用，仍可试说台词并查看静态气泡。";
                         Log("local preview: "+msg);
                     } else if(msg=="busy" && sampleCard==null)status.Text="这个动作正在播放。";
                     else if(msg=="clip-error")status.Text="此动作暂时不能播放，可以换一个试试。";
@@ -470,6 +509,7 @@ namespace UkagakaBangumi
                 CloseSample();
                 samplePoster=null;fallbackImage=null;originalImage=null;
                 if(player!=null){player.Dispose();player=null;}
+                meter.Text="";
                 controls.Visibility=Visibility.Collapsed;
             }
         }

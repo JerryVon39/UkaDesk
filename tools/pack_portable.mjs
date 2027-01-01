@@ -119,6 +119,9 @@ for (const frame of ['half', 'full']) {
 }
 if (!NO_PET) {
   for (const name of factory) includeRequired(name);
+  // The adapter directory is opt-in. Only the six reviewed sources belong in the portable ZIP.
+  for (const file of ['README.md','Manage.mjs','codex/profile.cjs','codex/relay.mjs','dsh/profile.cjs','dsh/ukadesk-events.mjs'])
+    includeRequired('adapters/' + file);
   for (const name of playerFiles(ROOT)) includeRequired(name);
   for (const name of webviewFiles) {
     files.push({ name: 'pet/' + name, data: checkedWebViewFile(path.join(ROOT, 'pet'), name) });
@@ -157,6 +160,9 @@ const guide = `UkaDesk 便携版 v${pkg.version}
   1) 解压整个压缩包到可写目录，支持中文和空格。
   2) 双击 pet/Pet.exe 或「启动UkaDesk.bat」。桌宠会在后台启动网页服务。
      从右键菜单或托盘点「打开网页番组表」即可使用。
+     需要任务提醒时，右键立绘或托盘 → Agent → 接入管理，检查路径后再确认配置。
+     Codex 用户须本人审阅六条命令。异步提问按本地新增记录匹配，可单独关闭。
+     DeepSeek Harness 桌面版需先启动一次，完全退出后配置，再重新启动。详见 adapters/README.md。
   3) 「打开番组表.bat」也能单独开面板。桌宠会复用这个安装目录已经在跑的服务。
   4) 退出桌宠会结束由桌宠启动的服务。「停止UkaDesk.bat」可退出本目录的桌宠和服务。
 

@@ -13,7 +13,6 @@ namespace UkagakaBangumi
     public partial class PetWindow
     {
         TabControl _wardrobeTabs;
-        bool _libraryRequested;
         string _parkedShell;
         string _publishedBinding;
         Action _refreshPackMarker;
@@ -39,15 +38,7 @@ namespace UkagakaBangumi
             var v=RegisteredView(_parkedShell);
             return v==null?null:v.Owner.name;
         }
-        void OpenPackLibrary(){
-            if(_closing)return;
-            if(_appearanceWindow!=null){
-                if(_wardrobeTabs!=null && _wardrobeTabs.IsEnabled)_wardrobeTabs.SelectedIndex=3;
-                _appearanceWindow.Activate();return;
-            }
-            _libraryRequested=true;
-            try{OpenAppearance();}finally{_libraryRequested=false;}
-        }
+        void OpenPackLibrary() { OpenAppearanceAt(AppearanceTarget.Packs); }
         void AdoptPacks(PackList update){
             PackInfo prior=Registered(_who),current;
             PackView selected;
@@ -80,11 +71,10 @@ namespace UkagakaBangumi
             AutomationProperties.SetName(field,label);AutomationProperties.SetAutomationId(field,id);
             return field;
         }
-        void BuildPackLibrary(StackPanel panel,Window win,Action<string> choose,Action<bool> wait,Action rebuild){
+        void BuildPackLibrary(StackPanel panel,StackPanel manage,Window win,Action<string> choose,Action<bool> wait,Action rebuild){
             var top=new DockPanel{LastChildFill=true,Margin=new Thickness(0,0,0,7)};
-            var scan=BubbleButton("重新扫描","重新扫描角色包",false);
-            AutomationProperties.SetAutomationId(scan,"packs-scan");
-            DockPanel.SetDock(scan,Dock.Right);top.Children.Add(scan);
+            var scan=UtilityButton(top,"重新扫描","packs-scan",delegate{});
+            DockPanel.SetDock(scan,Dock.Right);
             var summary=ScheduleText("",16,ScheduleInk,true);summary.VerticalAlignment=VerticalAlignment.Center;
             AutomationProperties.SetAutomationId(summary,"packs-summary");top.Children.Add(summary);panel.Children.Add(top);
             var list=new ListBox{Background=Brushes.White,MaxHeight=216,BorderBrush=Tint("#CCDBE4"),BorderThickness=new Thickness(1),
@@ -97,9 +87,13 @@ namespace UkagakaBangumi
             var row=new WrapPanel{Margin=new Thickness(0,2,0,5)};panel.Children.Add(row);
             Func<PackInfo> target=delegate{return list.SelectedIndex>=0 && list.SelectedIndex<Packs.items.Length?Packs.items[list.SelectedIndex]:null;};
             var view=UtilityButton(row,"预览角色","packs-preview",()=>{var item=target();if(item!=null)choose(item.primary);});
+            EmphasizeToolButton(view);
             var edit=UtilityButton(row,"编辑","packs-edit",delegate{});
             var folder=UtilityButton(row,"打开此包","packs-reveal",()=>{var item=target();if(item!=null)OpenFolder(Path.Combine("characters",item.id));});
-            UtilityButton(row,"角色包目录","packs-directory",()=>OpenFolder("characters"));
+            WardrobeLabel(manage,"添加伙伴",true);
+            WardrobeLabel(manage,"将已有角色文件夹放进角色包目录，点「重新扫描」。预览后点「应用」才会切换伙伴。");
+            UtilityButton(manage,"打开角色包目录","packs-directory",()=>OpenFolder("characters"));
+            WardrobeRule(manage);
             var note=ScheduleText("",12,ScheduleMuted);note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,1,0,6);
             AutomationProperties.SetAutomationId(note,"packs-feedback");panel.Children.Add(note);
             var recover=UtilityButton(panel,"预览原伙伴","packs-restore",delegate{
@@ -118,28 +112,36 @@ namespace UkagakaBangumi
             win.Closed+=delegate{_refreshPackMarker=null;};
             var problems=new Expander{Header="需要检查的角色包",Visibility=Visibility.Collapsed,Margin=new Thickness(0,2,0,8)};
             var errors=ScheduleText("",12,Tint("#94384F"));errors.TextWrapping=TextWrapping.Wrap;
-            AutomationProperties.SetAutomationId(errors,"packs-problems");problems.Content=errors;panel.Children.Add(problems);
-            var starter=new Expander{Header="新建角色包",Margin=new Thickness(0,6,0,4)};
+            AutomationProperties.SetAutomationId(errors,"packs-problems");problems.Content=errors;manage.Children.Add(problems);
+            var starter=new Expander{Header="新建角色包",Margin=new Thickness(0,4,0,4),IsExpanded=true,Foreground=ScheduleInk};
             AutomationProperties.SetAutomationId(starter,"packs-create-panel");
-            panel.Children.Add(starter);
+            manage.Children.Add(starter);
             var inputs=new StackPanel{Margin=new Thickness(0,9,0,0)};starter.Content=inputs;
-            UtilityText(inputs,"只需填名字。可选一张本机 PNG，不选则先用 UkaDesk 图标。创建后可点「编辑」修改资料、台词、静态表情和主题。");
+            WardrobeLabel(inputs,"只填名字即可。未选 PNG 时使用 UkaDesk 图标，以后可在「编辑」中换图。");
             var name=PackField("角色名","packs-name",24);var id=PackField("角色 ID","packs-id",32);
             inputs.Children.Add(ScheduleText("角色名",12,ScheduleMuted));inputs.Children.Add(name);
             inputs.Children.Add(ScheduleText("固定 ID（可留空自动生成）",12,ScheduleMuted));inputs.Children.Add(id);
             var file=PackField("本地 PNG 路径","packs-png",500);
             var picture=new DockPanel{Margin=new Thickness(0,7,0,6)};
-            var browse=BubbleButton("选择 PNG","选择本地 PNG",false);
-            AutomationProperties.SetAutomationId(browse,"packs-browse");
+            var browse=UtilityButton(picture,"选择 PNG","packs-browse",delegate{});
             browse.Click+=delegate{
                 var dlg=new Microsoft.Win32.OpenFileDialog{Title="选择静态立绘或备用图",Filter="PNG 图片|*.png",Multiselect=false,CheckFileExists=true};
                 if(dlg.ShowDialog(win)==true)file.Text=dlg.FileName;
             };
-            DockPanel.SetDock(browse,Dock.Right);picture.Children.Add(browse);picture.Children.Add(file);inputs.Children.Add(picture);
+            DockPanel.SetDock(browse,Dock.Right);file.Margin=new Thickness(0,0,8,6);picture.Children.Add(file);inputs.Children.Add(picture);
             var create=UtilityButton(inputs,"创建本机角色包","packs-create",delegate{});
             var createResult=ScheduleText("",12,ScheduleMuted);createResult.TextWrapping=TextWrapping.Wrap;
             AutomationProperties.SetAutomationId(createResult,"packs-create-result");inputs.Children.Add(createResult);
-            UtilityText(panel,"自建角色支持静态和分层立绘。将角色文件夹放进「角色包目录」后点「重新扫描」。点「预览角色」可试说台词，点「应用」才会切换伙伴。详细用法见目录中的 README.md。");
+            list.MouseDoubleClick += (sender,e) =>
+            {
+                var source = e.OriginalSource as DependencyObject;
+                if (source != null && ItemsControl.ContainerFromElement(list,source) is ListBoxItem && target()!=null)
+                { e.Handled = true; choose(target().primary); }
+            };
+            list.KeyDown += (sender,e) =>
+            {
+                if(e.Key==Key.Enter && target()!=null){e.Handled=true;choose(target().primary);}
+            };
             list.SelectionChanged+=delegate{
                 var p=target();view.IsEnabled=folder.IsEnabled=edit.IsEnabled=p!=null;
                 if(p==null){info.Text="";return;}
@@ -152,7 +154,7 @@ namespace UkagakaBangumi
                     var swatch=new Border{CornerRadius=new CornerRadius(7),Width=15,Height=15,BorderBrush=Tint(p.bubble.outline),BorderThickness=new Thickness(1.5),Background=Tint(p.bubble.primary),
                         Margin=new Thickness(2,0,9,0),VerticalAlignment=VerticalAlignment.Center};
                     DockPanel.SetDock(swatch,Dock.Left);bar.Children.Add(swatch);
-                    var types=ScheduleText(p.skins.Any(v=>v.Rig!=null)?"内置动画":"静态 / 分层",12,ScheduleMuted);
+                    var types=ScheduleText(p.skins.Any(v=>v.Rig!=null)?"动态立绘":"静态 / 分层",12,ScheduleMuted);
                     types.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(types,Dock.Right);bar.Children.Add(types);
                     var label=ScheduleText(p.name+(p.id==_who?"  ·  使用中":""),14,ScheduleInk,true);
                     marked[p.id]=label;

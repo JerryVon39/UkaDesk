@@ -238,7 +238,6 @@
 | B4 | **写库非原子**：`build_today.mjs:154`（`today.txt`）与 `:179`（`data/today.json`）都是直接覆写，没有 tmp+rename；`server` 与桌宠都可能同时跑 build，Pet 每 60s 读一次，仍有读到半截文件的窗口 | 代码 |
 | B5 | **时区口径三套并存**：UTC（备份命名、`logLine`、`today.generated_at`、ICS `DTSTAMP`）／CST（`date`、`clock`、面板）／系统本地时区（`build_ghost.mjs:107` 的 `new Date(now).getHours()`） | 代码 |
 | B6 | `README.md` 1194 行，**§14 变更记录占 446 行（37%）**；§13 路线图有**两条重复的「5.」**；§13「已知限制」没写 200% 尺寸缺陷与 `PET_*` 开关 | `README.md:726-745`、`746-1192` |
-| B7 | `PLAN-v0.9-menu-ghost.md` 留在**根目录**、标题写「v0.19」，内容（菜单重做 + 天愛星人格）已落地 | 文件头 |
 | B8 | 未引用资产：`tools/ImageTool.exe`、`tools/make_icon.mjs` 没有任何 `package.json`/README/bat 引用；`/api/reload` 是死接口；`state.json.pet_scale` 是死字段 | grep |
 | B9 | **无 CI 门**：90 个单测 611ms 就能跑完，但没有任何自动触发点；`doctor` / `check_panel_ui` 全靠手动 | `package.json` |
 | B10 | **`sync_docs --check` 当前是红的**：README 版本行写「v0.25.0 · 2026-11-05」，工具要求是「今天」（2026-11-09）。而该工具的做法是**直接把日期改成运行当天**——项目停摆 4 天后补跑，等于在 README 上写「今天发过版」。发版日期应由变更本身决定，不该由「谁在什么时候跑了哪个脚本」决定 | `node tools/sync_docs.mjs --check` 退出码 1 |

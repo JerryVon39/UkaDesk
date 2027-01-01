@@ -109,7 +109,6 @@ cache/（ComfyUI 原图、抠图中间件、网络素材）── tools/comfy_* 
 | 能力 | 落点 | 状态 |
 | --- | --- | --- |
 | 6 套立绘一键切换（tiara / chibi / cute / e1 / codel / maid） | `tools/switch_shell.mjs` | ✅ 当前 master = tiara（4 表情） |
-| ComfyUI txt2img + LoRA + hires + 多预设 | `tools/comfy_basori.mjs` | ✅ 预设 base/A~K + sweep/portrait |
 | img2img 表情差分 / 只改脸的局部重绘 | `comfy_faces.mjs`、`comfy_face_edit.mjs` | ✅ 脸框/眼带蒙版/羽化贴回 |
 | 抠图 / 裁边 / 裁半身 / 贴回 / 条带蒙版 / 缩放 / 信息 | `tools/ImageTool.cs|exe` | ✅ 9 个子命令 |
 | 网络 CC-BY 素材导入 + 署名文件 | `tools/import_shell.mjs` | ✅ `shell/codel`、`shell/maid` 带 CREDITS |

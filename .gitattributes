@@ -4,3 +4,6 @@ player/index.html text eol=lf
 *.ico binary
 *.jpg binary
 *.bat text eol=crlf
+adapters/**/*.mjs text eol=lf
+adapters/**/*.cjs text eol=lf
+adapters/Manage.mjs text eol=lf

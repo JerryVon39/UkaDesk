@@ -5,26 +5,33 @@ using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using TrayMenu = System.Windows.Forms.ContextMenuStrip;
-using TrayMenuItem = System.Windows.Forms.ToolStripMenuItem;
 
 namespace UkagakaBangumi
 {
     public partial class PetWindow
     {
         const int QuickPinLimit = 3;
-        static readonly string[] QuickKeys = { "notes", "companion", "focus", "web" };
+        static readonly string[] QuickKeys = {
+            "companion", "notes", "focus", "web", "pack", "trial", "recent", "catchup", "game", "display", "agents"
+        };
+        static readonly string[] QuickNames = {
+            "陪伴手账", "桌面便条", "专注与安静", "网页面板", "角色包", "本机试演", "最近台词", "补番清单", "猜数字", "显示与召回", "Agent 动态"
+        };
+        static readonly string[] PetDefaults = { "companion", "notes", "focus" };
+        static readonly string[] TrayDefaults = { "web", "notes", "focus" };
         const string ScheduleMenuLabel = "我的排片";
         const string MarkMenuLabel = "记一话";
         const string UndoMenuLabel = "撤销上次进度修改";
         const string AppearanceMenuLabel = "换装与显示";
         const string RecallMenuLabel = "找回桌宠";
         const string ReminderCenterMenuLabel = "提醒中心";
-        static readonly string[] QuickNames = { "桌面便条", "陪伴手账", "专注与安静", "打开网页面板" };
-        readonly List<string> _trayPins = new List<string>();
-        readonly List<string> _petPins = new List<string>();
+        readonly List<string> _trayPins = new List<string>(TrayDefaults);
+        readonly List<string> _petPins = new List<string>(PetDefaults);
+        // Old versions stored only the pinned entries. Leave the original arrays
+        // intact until the user edits the corresponding three-slot bar.
+        string[] _savedTrayPins = new string[0], _savedPetPins = new string[0];
         readonly List<string> _recentQuick = new List<string>();
-        Window _quickMenuSettings, _guessWindow;
+        Window _guessWindow;
         StackPanel _guessContent;
         readonly List<int> _guesses = new List<int>();
         int _guessTarget;
@@ -32,14 +39,45 @@ namespace UkagakaBangumi
 
         void LoadDesktopActivities(JavaScriptSerializer serializer, Dictionary<string, object> state)
         {
-            LoadQuickKeys(_trayPins, StateValue<List<string>>(serializer, state, "tray_pins"), QuickKeys);
-            LoadQuickKeys(_petPins, StateValue<List<string>>(serializer, state, "pet_pins"), QuickKeys);
-            LoadQuickKeys(_recentQuick, StateValue<List<string>>(serializer, state, "recent_quick"), QuickKeys);
+            _savedTrayPins = LoadMenuKeys(state, "tray_pins");
+            _savedPetPins = LoadMenuKeys(state, "pet_pins");
+            _trayPins.Clear();
+            _trayPins.AddRange(_savedTrayPins.Concat(TrayDefaults).Distinct().Take(QuickPinLimit));
+            _petPins.Clear();
+            _petPins.AddRange(_savedPetPins.Concat(PetDefaults).Distinct().Take(QuickPinLimit));
+            _recentQuick.Clear();
+            _recentQuick.AddRange(LoadMenuKeys(state, "recent_quick"));
         }
 
-        static void LoadQuickKeys(List<string> target, List<string> stored, IEnumerable<string> supported)
+        static string[] LoadMenuKeys(Dictionary<string, object> state, string name)
         {
-            if (stored != null) target.AddRange(stored.Where(supported.Contains).Distinct().Take(QuickPinLimit));
+            object value;
+            var entries = state.TryGetValue(name, out value) ? AsList(value) : null;
+            if (entries == null) return new string[0];
+            return entries.OfType<string>().Where(QuickKeys.Contains).Distinct().Take(QuickPinLimit).ToArray();
+        }
+
+        string[] SavedMenuPins(bool tray) { return tray ? _savedTrayPins : _savedPetPins; }
+
+        bool SetMenuSlot(bool tray, int slot, string key)
+        {
+            var pins = tray ? _trayPins : _petPins;
+            if (slot < 0 || slot >= pins.Count || !QuickKeys.Contains(key)) return false;
+            if (pins[slot] == key) return true;
+            var previous = SavedMenuPins(tray);
+            var next = pins.ToArray();
+            int other = pins.IndexOf(key);
+            if (other >= 0) next[other] = pins[slot];
+            next[slot] = key;
+            if (tray) _savedTrayPins = next; else _savedPetPins = next;
+            if (!SaveState())
+            {
+                if (tray) _savedTrayPins = previous; else _savedPetPins = previous;
+                return false;
+            }
+            pins.Clear();
+            pins.AddRange(next);
+            return true;
         }
 
         void RecordQuickUse(string action)
@@ -51,16 +89,17 @@ namespace UkagakaBangumi
             SaveState();
         }
 
-        string QuickName(string key) { return QuickNames[Array.IndexOf(QuickKeys, key)]; }
+        string QuickName(string key)
+        {
+            int index = Array.IndexOf(QuickKeys, key);
+            return index < 0 ? "" : QuickNames[index];
+        }
 
         void RunQuickAction(string key)
         {
             switch (key)
             {
-                case "schedule":
-                    if (!IsVisible) ShowFromTray();
-                    if (!PanelOpen) TogglePanel();
-                    break;
+                case "schedule": OpenMenuSchedule(); break;
                 case "notes": OpenNotes(); break;
                 case "companion": OpenCompanion(false); break;
                 case "focus": OpenFocus(); break;
@@ -69,98 +108,9 @@ namespace UkagakaBangumi
             }
         }
 
-        string[] RecentMenuActions(List<string> pins)
-        {
-            return _recentQuick.Where(key => !pins.Contains(key)).ToArray();
-        }
-
-        void AddPetQuickItems(ContextMenu menu, string[] recent)
-        {
-            foreach (string key in _petPins)
-            {
-                var pin = Item(QuickName(key), (s, e) => RunQuickAction(key));
-                AutomationProperties.SetAutomationId(pin, "pet-quick-" + key);
-                menu.Items.Add(pin);
-            }
-            if (recent.Length > 0)
-                menu.Items.Add(Sub("最近使用", recent.Select(key => Item(QuickName(key), (s, e) => RunQuickAction(key))).ToArray()));
-        }
-
-        void AddTrayQuickItems(TrayMenu menu, string[] recent)
-        {
-            foreach (string key in _trayPins) menu.Items.Add(TrayAction(key));
-            if (recent.Length == 0) return;
-            var submenu = new TrayMenuItem("最近使用") { Name = "tray-recent-actions" };
-            foreach (string key in recent) submenu.DropDownItems.Add(TrayAction(key));
-            menu.Items.Add(submenu);
-        }
-
-        TrayMenuItem TrayAction(string key)
-        {
-            var item = new TrayMenuItem(QuickName(key)) { Name = "tray-quick-" + key };
-            item.Click += delegate { RunQuickAction(key); };
-            return item;
-        }
-
-        void OpenQuickMenuSettings()
-        {
-            if (_quickMenuSettings != null) { _quickMenuSettings.Activate(); return; }
-            StackPanel panel;
-            _quickMenuSettings = UtilityWindow("UkaDesk · 常用菜单", out panel);
-            _quickMenuSettings.Closed += delegate { _quickMenuSettings = null; };
-            UtilityText(panel, "常用菜单", true);
-            UtilityText(panel, "「我的排片」和「提醒中心」始终显示。每处可以另外固定 3 项常用菜单。");
-            QuickSettingsGroup(panel, "托盘", "tray", _trayPins);
-            QuickSettingsGroup(panel, "立绘右键", "pet", _petPins);
-            _quickMenuSettings.Show();
-        }
-
-        void QuickSettingsGroup(StackPanel panel, string title, string id, List<string> pins)
-        {
-            UtilityText(panel, title, true);
-            var options = new WrapPanel();
-            panel.Children.Add(options);
-            var status = ScheduleText("", 12, ScheduleMuted);
-            bool refreshing = false;
-            foreach (string key in QuickKeys)
-            {
-                var option = CompanionOption(options, QuickName(key), "quick-setting-" + id + "-" + key, pins.Contains(key), selected =>
-                {
-                    if (refreshing) return;
-                    var before = pins.ToArray();
-                    if (selected && pins.Count < QuickPinLimit) pins.Add(key);
-                    else if (!selected) pins.Remove(key);
-                    if (!SaveState())
-                    {
-                        pins.Clear();
-                        pins.AddRange(before);
-                        status.Text = "暂时无法保存，请重试。";
-                    }
-                    else status.Text = "已固定 " + pins.Count + " / " + QuickPinLimit + " 项。";
-                    refreshing = true;
-                    UpdateQuickOptions(options, pins, id);
-                    refreshing = false;
-                });
-                option.Margin = new Thickness(0, 4, 12, 3);
-            }
-            UpdateQuickOptions(options, pins, id);
-            panel.Children.Add(status);
-        }
-
-        void UpdateQuickOptions(WrapPanel options, List<string> pins, string id)
-        {
-            string prefix = "quick-setting-" + id + "-";
-            foreach (CheckBox option in options.Children)
-            {
-                bool selected = pins.Contains(AutomationProperties.GetAutomationId(option).Substring(prefix.Length));
-                option.IsChecked = selected;
-                option.IsEnabled = selected || pins.Count < QuickPinLimit;
-            }
-        }
-
         void OpenGuessGame()
         {
-            if (_guessWindow != null) { _guessWindow.Activate(); return; }
+            if (_guessWindow != null) { BringUtilityForward(_guessWindow); return; }
             _guessWindow = UtilityWindow("UkaDesk · 猜数字", out _guessContent);
             _guessWindow.Closed += delegate { _guessWindow = null; _guessContent = null; };
             if (_guessTarget == 0) ResetGuessGame();
@@ -172,7 +122,7 @@ namespace UkagakaBangumi
         {
             _guessTarget = _rnd.Next(1, 21);
             _guesses.Clear();
-            _guessMessage = PackVoice ? PersonText("guess") : "猜猜我把哪个数字写在手账上了。";
+            _guessMessage = PackVoice ? PersonText("guess") : "邻座，猜猜我把哪个数字写在记录簿上了。";
             RenderGuessGame();
         }
 

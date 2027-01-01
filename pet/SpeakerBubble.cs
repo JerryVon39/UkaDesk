@@ -256,7 +256,7 @@ namespace UkagakaBangumi {
 
         // Scrollbar styling belongs to the one balloon. Window-wide styles would
         // also recolor notebook and appearance dialogs.
-        static Style CompactRail(bool night){
+        static Style CompactRail(bool night, bool menuPink=false){
             const string markup=@"<Style TargetType=""{x:Type ScrollBar}"" xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
               <Setter Property=""Width"" Value=""15""/>
               <Setter Property=""Template"">
@@ -286,6 +286,8 @@ namespace UkagakaBangumi {
                 </Setter.Value>
               </Setter>
               </Style>";
+            if(menuPink) return (Style)System.Windows.Markup.XamlReader.Parse(
+                markup.Replace("ACCENT",night?"#F486A9":"#CE527F").Replace("#202F87CE",night?"#48313C":"#F7DDE8"));
             return (Style)System.Windows.Markup.XamlReader.Parse(markup.Replace("ACCENT",night?"#9CDAFF":"#DA5B86").Replace("#202F87CE",night?"#375F89":"#F4D0DB"));
         }
         Style _sunRail,_nightRail;
@@ -343,7 +345,7 @@ namespace UkagakaBangumi {
             var p=CharacterColors;
             _channel.Badge=vivid?p.badge:null;
             _channel.Accent=vivid?p.accent:null;
-            _channel.Paint(night,_bubbleIsReminder);
+            _channel.Paint(night,_bubbleIsReminder && !_agentLineVisible);
             _channel.Visibility=_trim.Visibility=vivid?Visibility.Visible:Visibility.Collapsed;
             if(_bubbleNext.Visibility==Visibility.Visible && BubbleMaxW<232)_channel.Visibility=Visibility.Collapsed;
             UpdateRail();
@@ -351,7 +353,7 @@ namespace UkagakaBangumi {
             _trim.Accent=vivid && p.preset!="signal"?p.outline:null;
             if(vivid && p.trim=="none")_trim.Visibility=Visibility.Collapsed;
             _trim.InvalidateVisual();
-            if(_bubbleIsReminder)_trim.Visibility=Visibility.Collapsed;
+            if(_bubbleIsReminder && !_agentLineVisible)_trim.Visibility=Visibility.Collapsed;
             _bubbleSkin.Fill=access?SystemColors.WindowBrush:vivid?Sheet(p):classic.Fill;
             _bubbleSkin.Stroke=access?SystemColors.WindowTextBrush:vivid?Tint(p.outline):classic.Line;
             _bubbleSkin.Effect=vivid?null:new DropShadowEffect{Color=Colors.Black,BlurRadius=15,ShadowDepth=2,Direction=270,Opacity=.19};

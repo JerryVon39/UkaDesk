@@ -137,6 +137,9 @@ namespace UkagakaBangumi
                 RecordReminders(expired, "expired");
                 if (_pendingReminders.Count == 0) return;
             }
+            // Keep the item in the existing durable queue until the mode
+            // permits delivery. Expiry and schedule changes still run above.
+            if(FullscreenRemindersPaused)return;
             bool quiet = _quietUntil > now || ReminderQuiet(settings, now);
             bool bubble = ReminderCanSpeak;
             // A pinned line can stay indefinitely. Keep the scheduled event timely

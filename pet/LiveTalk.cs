@@ -36,7 +36,7 @@ namespace UkagakaBangumi
             if(fields.TryGetValue("auto_local_voice",out v) && v is bool)_autoVoice=(bool)v;
             if(_speechPrompt!=null && (_speechMuted || (_speechIsBubble && !_autoVoice)))StopCompanionSpeech("朗读设置已更新。");
             if(!_mouthEnabled)EndLocalTrack();
-            if(HasPlayer)_desktopMovie.Configure(_playerFps,_followMode);
+            if(HasPlayer)_desktopMovie.Configure(EffectivePlayerFps,_followMode);
         }
         void EndLocalTrack()
         {
@@ -51,7 +51,7 @@ namespace UkagakaBangumi
                 EndLocalTrack();return;
             }
             if(_localTrack!=null)_localTrack.End();
-            _localTrack=new SpeechTrack(_desktopMovie,_intent,animate && _autoPoses,_mouthEnabled && (_voiceOwnsTrack || !_bubbleIsReminder));
+            _localTrack=new SpeechTrack(_desktopMovie,_intent,animate && _autoPoses,_mouthEnabled && (_voiceOwnsTrack || !_bubbleIsReminder || _agentLineVisible));
             if(_voiceOwnsTrack && _speechPrompt!=null)return;
             if(_typed>0 && _typed<=_textElements.Length && _typer!=null && _typer.IsEnabled)UpdateTextMouth();
         }

@@ -20,11 +20,11 @@ namespace UkagakaBangumi
         void SetLivePreferences(AppearanceDraft draft){
             _playerFps=ValidRate(draft.Rate);
             _followMode=ValidFollow(draft.Follow);
-            if(_desktopMovie!=null)_desktopMovie.Configure(_playerFps,_followMode);
+            if(_desktopMovie!=null)_desktopMovie.Configure(EffectivePlayerFps,_followMode);
         }
 
         // Never store positions on disk or send screen coordinates into the web runtime.
-        // Only the local, bounded direction reaches the offline character renderer.
+        // Only the local, bounded direction reaches the existing 动态立绘 player.
         internal static Point Direction(Point p, double width,double height,bool half){
             if(width<2||height<2)return new Point();
             double dx=p.X-width*.5,dy=height*(half?.66:.41)-p.Y;

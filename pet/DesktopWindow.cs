@@ -219,42 +219,5 @@ namespace UkagakaBangumi
             _notesHiddenByFullscreen = false;
         }
 
-        bool FullscreenOnPetScreen(IntPtr foreground, IntPtr pet)
-        {
-            RECT rect;
-            if (foreground == IntPtr.Zero || foreground == pet || foreground == GetDesktopWindow() ||
-                foreground == GetShellWindow() || !GetWindowRect(foreground, out rect)) return false;
-            if (IsZoomed(foreground) && (GetWindowLong(foreground, -16) & WS_CAPTION) == WS_CAPTION) return false;
-            var screen = Screen.FromHandle(pet);
-            if (Screen.FromHandle(foreground).DeviceName != screen.DeviceName) return false;
-            var b = screen.Bounds;
-            return rect.Left <= b.Left + 2 && rect.Top <= b.Top + 2 &&
-                rect.Right >= b.Right - 2 && rect.Bottom >= b.Bottom - 2;
-        }
-
-        void TickDesktopVisibility()
-        {
-            if (_closing || !_locationReady || _userHidden || (!_hideFullscreen && !_autoHidden)) return;
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            IntPtr foreground = GetForegroundWindow();
-            if (foreground != _fullscreenOverride && foreground != hwnd) _fullscreenOverride = IntPtr.Zero;
-            bool hide = _hideFullscreen && _fullscreenOverride == IntPtr.Zero && FullscreenOnPetScreen(foreground, hwnd);
-            if (hide == _autoHidden) return;
-            _autoHidden = hide;
-            if (hide)
-            {
-                _notesHiddenByFullscreen = _notesWindow != null && _notesWindow.IsVisible;
-                if (_notesHiddenByFullscreen) _notesWindow.Hide();
-                Hide();
-            }
-            else
-            {
-                Show();
-                SnapIntoWorkArea();
-                ApplyLayer();
-                if (_notesHiddenByFullscreen && _notesWindow != null) _notesWindow.Show();
-                _notesHiddenByFullscreen = false;
-            }
-        }
     }
 }

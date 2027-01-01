@@ -463,6 +463,7 @@ namespace UkagakaBangumi
                 RestoreScreenPosition();
                 InstallHitTest();
                 ApplyLayer();
+                TickDesktopVisibility();
                 TickHolidayLetter(DateTime.Now);
                 Log("Loaded actual=" + _sprite.ActualWidth + "x" + _sprite.ActualHeight +
                     " win=" + ActualWidth + "x" + ActualHeight + " visible=" + IsVisible +
@@ -477,6 +478,8 @@ namespace UkagakaBangumi
             StartReminderTimer();
             ScheduleMidnight();
             CreateTray();
+            WarmMenuShows();
+            StartAgentPipe();
             if (!_selfTest)
             {
                 _panelHost = new PanelHost(_root, Log);
@@ -889,7 +892,7 @@ namespace UkagakaBangumi
             _art.MouseEnter += delegate { NoticePointer(); };
             _art.MouseLeftButtonUp += OnSpriteUp;
             _art.MouseWheel += OnSpriteWheel;                 // 滚轮缩放（wheel 池的触发点）
-            _art.MouseRightButtonUp += (s, e) => { ShowMenu(); e.Handled = true; };
+            _art.MouseRightButtonUp += (s, e) => { OpenDeskMenu(false); e.Handled = true; };
 
             // 气泡里的选择肢（等价于伪春菜的 OnChoiceSelect）：平时藏起来
             _choices = new WrapPanel
@@ -940,7 +943,13 @@ namespace UkagakaBangumi
             _bubble.IsKeyboardFocusWithinChanged += delegate { ArmBubbleHide(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.Key == Key.Escape && BubbleReading && !PanelOpen && (ContextMenu==null || !ContextMenu.IsOpen))
+                if (e.Key == Key.Apps || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
+                {
+                    OpenDeskMenu(false);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Escape && BubbleReading && !PanelOpen && !DeskMenuOpen)
                 {
                     CloseConversation(); e.Handled = true;
                 }
@@ -953,7 +962,6 @@ namespace UkagakaBangumi
             Content = grid;
 
             DressBubble();
-            BuildMenu();
             BuildPopup();
         }
 
@@ -963,125 +971,6 @@ namespace UkagakaBangumi
             string v;
             string s = _menuText.TryGetValue(key, out v) && !string.IsNullOrEmpty(v) ? v : dflt;
             return Fill(s);
-        }
-
-        /// <summary>禁用状态的表头项（菜单最上面那两行）</summary>
-        static MenuItem Head(string text, Brush fg, double size, bool bold)
-        {
-            return new MenuItem
-            {
-                Header = text,
-                Tag = "summary",
-                IsEnabled = false,
-                FontSize = size,
-                FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = fg
-            };
-        }
-
-        static MenuItem Sub(string header, params object[] items)
-        {
-            var mi = new MenuItem { Header = header };
-            foreach (var it in items)
-            {
-                var sep = it as Separator;
-                if (sep != null) { mi.Items.Add(new Separator()); continue; }
-                var m = it as MenuItem;
-                if (m != null) mi.Items.Add(m);
-            }
-            return mi;
-        }
-
-        ResourceDictionary _petMenuStyles;
-
-        ResourceDictionary PetMenuStyles()
-        {
-            if (_petMenuStyles != null) return _petMenuStyles;
-            _petMenuStyles = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(@"
-<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-                    xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
-    <Style TargetType='ContextMenu'>
-        <Setter Property='OverridesDefaultStyle' Value='True'/>
-        <Setter Property='Template'>
-            <Setter.Value>
-                <ControlTemplate TargetType='ContextMenu'>
-                    <Border Background='#FFFFFF' BorderBrush='#C5D1DA' BorderThickness='1' CornerRadius='9' Padding='6'>
-                        <ScrollViewer MaxHeight='{TemplateBinding MaxHeight}' CanContentScroll='True' VerticalScrollBarVisibility='Auto'>
-                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/>
-                        </ScrollViewer>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-    <Style TargetType='Separator'>
-        <Setter Property='Template'>
-            <Setter.Value>
-                <ControlTemplate TargetType='Separator'>
-                    <Border Height='1' Margin='7,4' Background='#DFE5EB'/>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-    <Style TargetType='MenuItem'>
-        <Setter Property='Foreground' Value='#263440'/>
-        <Setter Property='MinWidth' Value='212'/>
-        <Setter Property='Template'>
-            <Setter.Value>
-                <ControlTemplate TargetType='MenuItem'>
-                    <Grid>
-                        <Border x:Name='Row' CornerRadius='5' MinHeight='31' Padding='5,3,9,3' Background='Transparent'>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width='21'/>
-                                    <ColumnDefinition Width='*'/>
-                                    <ColumnDefinition Width='18'/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name='Check' Visibility='Collapsed' Foreground='#16739D' VerticalAlignment='Center' Text='✓'/>
-                                <ContentPresenter Grid.Column='1' ContentSource='Header' RecognizesAccessKey='True' VerticalAlignment='Center'/>
-                                <TextBlock x:Name='Arrow' Grid.Column='2' Visibility='Collapsed' Foreground='#16739D' HorizontalAlignment='Right' VerticalAlignment='Center' Text='›'/>
-                            </Grid>
-                        </Border>
-                        <Popup x:Name='PART_Popup' Placement='Right' PlacementTarget='{Binding ElementName=Row}'
-                               IsOpen='{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}' AllowsTransparency='True'
-                               Focusable='False' PopupAnimation='None'>
-                            <Border Background='#FFFFFF' BorderBrush='#C5D1DA' BorderThickness='1' CornerRadius='8' Padding='5'>
-                                <ScrollViewer MaxHeight='420' CanContentScroll='True' VerticalScrollBarVisibility='Auto'>
-                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/>
-                                </ScrollViewer>
-                            </Border>
-                        </Popup>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property='HasItems' Value='True'>
-                            <Setter TargetName='Arrow' Property='Visibility' Value='Visible'/>
-                        </Trigger>
-                        <Trigger Property='IsChecked' Value='True'>
-                            <Setter TargetName='Check' Property='Visibility' Value='Visible'/>
-                        </Trigger>
-                        <Trigger Property='IsHighlighted' Value='True'>
-                            <Setter TargetName='Row' Property='Background' Value='#FDEDF0'/>
-                        </Trigger>
-                        <Trigger Property='IsSubmenuOpen' Value='True'>
-                            <Setter TargetName='Row' Property='Background' Value='#FDEDF0'/>
-                        </Trigger>
-                        <Trigger Property='IsKeyboardFocused' Value='True'>
-                            <Setter TargetName='Row' Property='BorderBrush' Value='#16739D'/>
-                            <Setter TargetName='Row' Property='BorderThickness' Value='1'/>
-                        </Trigger>
-                        <Trigger Property='IsEnabled' Value='False'>
-                            <Setter Property='Foreground' Value='#5B6A75'/>
-                        </Trigger>
-                        <Trigger Property='Tag' Value='summary'>
-                            <Setter TargetName='Row' Property='Background' Value='#E7F2F8'/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-</ResourceDictionary>");
-            return _petMenuStyles;
         }
 
         sealed class MenuShow
@@ -1119,64 +1008,6 @@ namespace UkagakaBangumi
             return null;
         }
 
-        List<MenuShow> ReadMenuShows(bool includeInactive = false)
-        {
-            var today = new HashSet<string>();
-            for (int i = 1; i <= I("count"); i++) today.Add(V("show" + i + "_id", ""));
-            var shows = new List<MenuShow>();
-            try
-            {
-                var lib = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
-                    File.ReadAllText(Path.Combine(_root, "data", "library.json"), Encoding.UTF8));
-                if (lib == null) return shows;
-                var entries = new List<object>();
-                foreach (string group in includeInactive ? new[] { "watching", "paused", "archived" } : new[] { "watching" })
-                {
-                    object list;
-                    if (!lib.TryGetValue(group, out list)) continue;
-                    var rows = AsList(list);
-                    if (rows != null) entries.AddRange(rows);
-                }
-                foreach (object entry in entries)
-                {
-                    var row = entry as Dictionary<string, object>;
-                    object id, name, seen, total;
-                    if (row == null || !row.TryGetValue("id", out id) || string.IsNullOrEmpty(Str(id))) continue;
-                    if (!includeInactive && FinishedWatch(row)) continue;
-                    if (!row.TryGetValue("name_cn", out name) || string.IsNullOrEmpty(Str(name))) row.TryGetValue("name", out name);
-                    row.TryGetValue("ep_status", out seen);
-                    row.TryGetValue("eps", out total);
-                    bool backup;
-                    string url = PlaybackFromEntry(row, out backup);
-                    object details;
-                    row.TryGetValue("user_details", out details);
-                    var userDetails = details as Dictionary<string, object>;
-                    object pinned = null, watchedAt, watchedOn;
-                    if (userDetails != null) userDetails.TryGetValue("pinned_at", out pinned);
-                    row.TryGetValue("last_watched_at", out watchedAt);
-                    row.TryGetValue("last_watched", out watchedOn);
-                    var watched = MenuDate(Str(watchedAt));
-                    shows.Add(new MenuShow
-                    {
-                        Id = Str(id), Name = string.IsNullOrEmpty(Str(name)) ? Str(id) : Str(name),
-                        Progress = (seen == null ? "0" : Str(seen)) + "/" + (total == null || Str(total) == "0" ? "?" : Str(total)),
-                        Today = today.Contains(Str(id)), WatchUrl = url, BackupLink = backup,
-                        PinnedAt = MenuDate(Str(pinned)),
-                        WatchedAt = watched == DateTimeOffset.MinValue ? MenuDate(Str(watchedOn)) : watched
-                    });
-                }
-            }
-            catch (Exception ex) { Log("read menu shows: " + ex.Message); }
-            return shows;
-        }
-
-        string MenuShowCaption(MenuShow show)
-        {
-            var characters = StringInfo.ParseCombiningCharacters(show.Name);
-            string name = characters.Length > 24 ? show.Name.Substring(0, characters[24]) + "…" : show.Name;
-            return name + "   " + show.Progress + "   ＋1";
-        }
-
         const int QuickShowLimit = 8;
         const string AllWatchingLabel = "在网页查看全部";
 
@@ -1190,98 +1021,6 @@ namespace UkagakaBangumi
         {
             if (_progressPending.Count != 0) return;
             BumpShow(show.Id, show.Name, 1, quickRecord: true);
-        }
-
-        static MenuItem PetMenuAction(string id, string label, Action action)
-        {
-            var item = Item(label, (s, e) => action());
-            AutomationProperties.SetAutomationId(item, id);
-            return item;
-        }
-
-        void BuildMenu()
-        {
-            var menu = new ContextMenu
-            {
-                FontFamily = new FontFamily("Microsoft YaHei UI"),
-                FontSize = 13,
-                MaxHeight = Math.Max(160, CurrentWorkAreaDip().Height - 24),
-                Placement = PlacementMode.Mouse
-            };
-            if (!SystemParameters.HighContrast)
-            {
-                var styles = PetMenuStyles();
-                menu.Resources.MergedDictionaries.Add(styles);
-                menu.Style = (Style)styles[typeof(ContextMenu)];
-            }
-
-            int todayCount = I("count");
-            menu.Items.Add(Head("UkaDesk  ·  今日提醒 " + todayCount + " 部",
-                SystemParameters.HighContrast ? SystemColors.MenuTextBrush : new SolidColorBrush(Color.FromRgb(0x16, 0x73, 0x9D)), 12, true));
-            menu.Items.Add(new Separator());
-            menu.Items.Add(PetMenuAction("pet-schedule", ScheduleMenuLabel, () => RunQuickAction("schedule")));
-            menu.Items.Add(PetMenuAction("pet-reminder-center", ReminderCenterMenuLabel, OpenReminderCenter));
-            var quick = new MenuItem { Header = MarkMenuLabel };
-            AutomationProperties.SetAutomationId(quick, "pet-mark");
-            var shows = ReadMenuShows();
-            foreach (var show in QuickMenuShows(shows))
-            {
-                var item = Item(MenuShowCaption(show), (s, e) => MarkOneFromMenu(show));
-                item.ToolTip = show.Name;
-                item.IsEnabled = !_progressUndoPending && _progressPending.Count == 0;
-                quick.Items.Add(item);
-            }
-            if (shows.Count == 0) quick.Items.Add(new MenuItem { Header = "还没有在追番剧", IsEnabled = false });
-            if (shows.Count > QuickShowLimit) quick.Items.Add(Item(AllWatchingLabel, (s, e) => OpenWebPanel("?tab=continue")));
-            menu.Items.Add(quick);
-            var undo = PetMenuAction("pet-undo-progress", UndoMenuLabel, () => UndoLast());
-            undo.IsEnabled = CanUndoProgress;
-            menu.Items.Add(undo);
-            menu.Items.Add(PetMenuAction("pet-appearance", AppearanceMenuLabel, OpenAppearance));
-            menu.Items.Add(PetMenuAction("pet-pack-library","角色包",OpenPackLibrary));
-            menu.Items.Add(PetMenuAction("pet-local-player", "动态立绘试演", OpenLocalGallery));
-            menu.Items.Add(PetMenuAction("pet-recall", RecallMenuLabel, RecallFromTray));
-            var recent = RecentMenuActions(_petPins);
-            var promoted = new HashSet<string>(_petPins.Concat(recent));
-            AddPetQuickItems(menu, recent);
-            menu.Items.Add(new Separator());
-
-            menu.Items.Add(Sub("追番与提醒",
-                Item("打开补番清单", (s, e) => OpenWebPanel("?tab=catchup")),
-                promoted.Contains("web") ? null : Item(QuickName("web"), (s, e) => RunQuickAction("web"))));
-            menu.Items.Add(Sub("和她聊聊",
-                Item("说句话", (s, e) => ChatWithTiara()),
-                Item("摸摸头", (s, e) => NadeSay()),
-                Item(VisitLabel, (s, e) => InviteToTea()),
-                Item(SharedTimer, (s, e) => OpenFocus(true)),
-                promoted.Contains("companion") ? null : Item(QuickName("companion"), (s, e) => RunQuickAction("companion")),
-                Item("最近台词", (s, e) => OpenCompanion(true)),
-                Item("猜拳", (s, e) => PlayRockPaperScissors()),
-                Item("猜数字", (s, e) => OpenGuessGame())));
-            var power = new MenuItem { Header = "省电模式", IsCheckable = true, IsChecked = _powerSave };
-            power.Click += delegate
-            {
-                _powerSave = power.IsChecked;
-                Log("power_save=" + _powerSave);
-                SaveState();
-                QueueSettingsPatch("power_save", _powerSave);
-                Say(PackVoice ? PersonaLine(_powerSave ? "powerOn":"powerOff") : new Line(_powerSave ? "……電力、節約します。" : "……呼吸、再開します。", 0), true);
-            };
-            var auto = Item("开机自启路径", (s, e) => OpenAutostartSettings());
-            menu.Items.Add(Sub("桌宠设置", Item("常用菜单", (s, e) => OpenQuickMenuSettings()),
-                PetMenuAction("pet-reset-position", "重置桌宠位置", ResetPositionFromMenu),
-                promoted.Contains("focus") ? null : Item(QuickName("focus"), (s, e) => RunQuickAction("focus")),
-                promoted.Contains("notes") ? null : Item(QuickName("notes"), (s, e) => RunQuickAction("notes")),
-                new Separator(), power, auto));
-            menu.Items.Add(Sub("维护",
-                Item("同步 Bangumi", (s, e) => SyncBangumi()),
-                Item("重算今日数据", (s, e) => RefreshData(true)),
-                Item("打开数据文件夹", (s, e) => OpenFolder("data")),
-                Item("查看服务日志", (s, e) => OpenFolder("cache", "server.log"))));
-            menu.Items.Add(new Separator());
-            menu.Items.Add(Item("隐藏到托盘", (s, e) => HideToTray()));
-            menu.Items.Add(Item("退出 UkaDesk", (s, e) => BeginQuit()));
-            ContextMenu = menu;
         }
 
         /// <summary>打开数据目录 / 某个日志文件（菜单「上級」用）</summary>
@@ -1341,13 +1080,6 @@ namespace UkagakaBangumi
             Log("scale=" + _scale.ToString("0.##", CultureInfo.InvariantCulture) + " win=" + Width.ToString("0") + "x" + Height.ToString("0") + " bubbleMax=" + BubbleTextMax.ToString("0") + " max=" + MaxScale().ToString("0.##", CultureInfo.InvariantCulture));
         }
 
-        static MenuItem Item(string head, RoutedEventHandler h)
-        {
-            var mi = new MenuItem { Header = head };
-            mi.Click += h;
-            return mi;
-        }
-
         void BuildPopup()
         {
             _popupCard = new Border
@@ -1375,18 +1107,6 @@ namespace UkagakaBangumi
             };
         }
 
-        void ShowMenu()
-        {
-            // 每次打开都重建：案件列表跟着 today.txt 走，记完一话再看就是新数
-            BuildMenu();
-            if (ContextMenu != null)
-            {
-                ContextMenu.PlacementTarget = _sprite;
-                ContextMenu.IsOpen = true;
-                Post("OnMenuOpen");
-            }
-        }
-
         // ================= 数据 =================
         /// <summary>today.txt 读失败时的提示，等窗口建好（boot 之后）再张嘴说</summary>
         string _loadError;
@@ -1396,7 +1116,7 @@ namespace UkagakaBangumi
             if(!_showProfileWarning && (_loadError==null || _warnedAboutToday))return;
             if(_closing || !IsVisible || WindowState==WindowState.Minimized || _dragging ||
                 _speechPrompt!=null || BubbleReading || CompanionReading || _seq!=null ||
-                _appearanceWindow!=null || PanelOpen || AmbientDialogueQuiet)return;
+                _appearanceWindow!=null || PanelOpen || DeskMenuOpen || AmbientDialogueQuiet)return;
             if(_showProfileWarning){
                 _showProfileWarning=false;
                 Say(new Line(ProfileWarning,2),true,"手账只读");
@@ -1450,7 +1170,7 @@ namespace UkagakaBangumi
             _linesReady = false;
         }
 
-        /// <summary>先读取角色包台词，旧版 data/talks.json 作为兼容后备</summary>
+        /// <summary>读 data/talks.json —— 台词唯一真源，面板和桌宠共用一份</summary>
         void LoadTalks()
         {
             _legacyPools.Clear();_dailyLinePositions.Clear();
@@ -1464,7 +1184,6 @@ namespace UkagakaBangumi
                     var map=menu as Dictionary<string,object>;
                     if(map!=null)foreach(var kv in map)_menuText[kv.Key]=Str(kv.Value);
                 }
-                BuildMenu();
                 return;
             }
             string p = Path.Combine(_root, "data", "talks.json");
@@ -1482,7 +1201,6 @@ namespace UkagakaBangumi
                         foreach (var kv in md) _menuText[kv.Key] = Convert.ToString(kv.Value) ?? "";
                 }
                 Log("talks.json pools=" + _talks.Count + " menu=" + _menuText.Count);
-                BuildMenu();
             }
             catch (Exception ex)
             {
@@ -1738,7 +1456,7 @@ namespace UkagakaBangumi
             if (!has && _headpat != null && _headpat.Length > 0) { pick = _headpat[_rnd.Next(_headpat.Length)]; has = true; }
             if (today == 1 && RelationshipStage > 0)
             {
-                string[] reactions = { "", "轻一点。……嗯，这样就好。", "你今天也来了。再待一会儿吧。", "嗯。我知道是你。" };
+                string[] reactions = { "", "轻一点。……嗯，这样就好。", "邻座今天也来了。再待一会儿吧。", "嗯。我知道是你。" };
                 pick = new Line(reactions[RelationshipStage], RelationshipStage == 1 ? FaceIndex("bashful") : 1);
             }
             if (CheckNosebleed()) { Hop(); Log("nade today=" + today + " → 鼻血"); return; }
@@ -1924,24 +1642,6 @@ namespace UkagakaBangumi
             return true;
         }
 
-        /// <summary>菜单打开：先说一句她对这个人的态度（不影响操作，说完菜单照样能点）</summary>
-        void SayMenuOpen()
-        {
-            if (CheckNosebleed()) return;
-            if ((DateTime.Now - _lastMenuSay).TotalSeconds < 20) return;
-            _lastMenuSay = DateTime.Now;
-            var ctx = new Dictionary<string, string>();
-            ctx["count"] = V("count", "0");
-            ctx["pending"] = V("behind_count", "0");
-            Say(PickFrom("menuOpen", ctx, 0, "目录在这里。"), true);
-            // 待看数 > 0 时再补一句 pending：迟 2.6 秒说，免得跟上面那句互顶；10 分钟一次
-            int pending = I("behind_count");
-            if (pending > 0 && Cooled("say_pending", 10))
-                DelaySay("pending", 0, "欠着 " + pending + " 部。", "say_pending", 10,
-                    delegate { return I("behind_count") > 0; });
-        }
-
-        DateTime _lastMenuSay = DateTime.MinValue;
         DateTime _lastPanelSay = DateTime.MinValue;
 
         /// <summary>记完一话之后的反应：先看是否连点，再看是否清空积压</summary>
@@ -1987,7 +1687,7 @@ namespace UkagakaBangumi
         /// <summary>静置太久：她自己找话说一句（20 分钟一次）</summary>
         void MaybeIdleSay()
         {
-            if (!_idleChatter || AmbientQuiet || (AutomaticRest && PortraitIdleSeconds >= 300)) return;
+            if (!_idleChatter || AmbientDialogueQuiet || (AutomaticRest && PortraitIdleSeconds >= 300)) return;
             // 5 分钟没被碰过就说一句 idleLong；同一句话至少要隔 15 分钟
             // （原来是 20/20，配上「说话也算活动」的老逻辑等于永远不会触发）
             if ((DateTime.Now - _lastTouch).TotalMinutes < 5) return;
@@ -2109,7 +1809,7 @@ namespace UkagakaBangumi
         /// <summary>整点：凌晨 0–7 点不吵人（生日例外）。台词在 talks.hourly。</summary>
         void HourlySay()
         {
-            if (!_hourlyChatter || AmbientQuiet) return;
+            if (!_hourlyChatter || AmbientDialogueQuiet) return;
             OfferChatter(SpeakHour, true);
         }
 
@@ -2264,7 +1964,7 @@ namespace UkagakaBangumi
 
         void SayBoot()
         {
-            if (AmbientQuiet || !_idleChatter) return;
+            if (AmbientDialogueQuiet || !_idleChatter) return;
             string nick = Address;
             string wd = V("weekday_cn", "今天");
             int count = I("count");
@@ -2559,6 +2259,7 @@ namespace UkagakaBangumi
 
         void DismissBubble()
         {
+            if(_agentLineVisible)EndAgentLine();
             if(HasPlayer && _displayedRevision==_roleRevision && _displayedOwner==_who && (!_voiceOwnsTrack||_speechIsBubble)
                && _localIdx>=0 && Packs.Players[_localIdx].Owner.motions.resetParameters.Length>0)
                 PlayLocal("Idle:0");
@@ -2617,6 +2318,7 @@ namespace UkagakaBangumi
         void PresentLine(Line l,bool userCall,string reminderHeading,bool fromBook)
         {
             if(IsHeld && !userCall && !_sequenceLine)return;
+            if(_agentLineVisible && !_presentingAgent)EndAgentLine();
             bool continuing=BubbleReading;
             bool keepPin=_sequenceLine && IsHeld;
             ResetLineTools();
@@ -2631,7 +2333,7 @@ namespace UkagakaBangumi
                 var cue=reminderHeading==null?l.Cue:PortraitCue.Reminder;
                 var emotion=SelectDelivery(Book,l.Text,l.DeliveryKey,l.Face,cue);
                 // Classify once. A fallback face is a rendering choice, not a new
-                // emotional cue for the animated portrait or an invitation to reclassify the line.
+                // emotional cue for 动态立绘 or an invitation to reclassify the line.
                 if(String.IsNullOrEmpty(l.DeliveryKey)||l.DeliveryKey=="auto")l.DeliveryKey=emotion.Key;
                 ActionRule rule;
                 if(Book.actions!=null && Book.actions.TryGetValue(emotion.Key,out rule) && !String.IsNullOrEmpty(rule.face))
@@ -2658,7 +2360,7 @@ namespace UkagakaBangumi
             _displayedLine=l;
             _displayedOwner=_who;
             _displayedRevision=_roleRevision;
-            if(!fromBook)_lastSpoken=l.Text;
+            if(!fromBook && !_agentLineVisible)_lastSpoken=l.Text;
             _full=l.Text;
             if(!_bubbleIsReminder && !fromBook && !l.Recorded)RememberLine(_full);
             _textElements = StringInfo.ParseCombiningCharacters(_full);
@@ -2666,7 +2368,7 @@ namespace UkagakaBangumi
             PickHeadroom();
             DressBubble();
             BalanceShortLine();
-            _textFollow=!_bubbleIsReminder && !ReducePetMotion;
+            _textFollow=(!_bubbleIsReminder || _agentLineVisible) && !ReducePetMotion;
             _bubbleMeasure.Text = Displayed(_full);
             // UpdateLayout and resizing a layered window can pump a render.
             // Install readable content before either operation, never a blank.
@@ -2675,6 +2377,7 @@ namespace UkagakaBangumi
             _bubbleHost.Visibility = Visibility.Visible;
             ApplyHeight(true);
             ShowBubble(continuing);
+            if(_fullscreenOnPetScreen && !_presentingAgent)ReassertFullscreenTop();
             if(fromBook && !UsesSmoothEntry(_who))PlayLocal("Idle:0");
             PlayLineText(l);
         }
@@ -2688,7 +2391,7 @@ namespace UkagakaBangumi
         {
             _typed=0;
             bool narrated=StartSpokenLine(l);
-            if (narrated || ReducePetMotion || _bubbleIsReminder) { _textFollow=false;CompleteBubbleText(); return; }
+            if (narrated || ReducePetMotion || (_bubbleIsReminder && !_agentLineVisible)) { _textFollow=false;CompleteBubbleText(); return; }
             _typed = 1;
             ArticulateText();
             UpdateTextMouth();
@@ -2852,14 +2555,16 @@ namespace UkagakaBangumi
         void TogglePanel()
         {
             if (_popup.IsOpen) { _popup.IsOpen = false; return; }
-            RecordQuickUse("schedule");
+            _popup.PlacementTarget = IsVisible ? this : null;
+            _popup.Placement = IsVisible ? PlacementMode.Left : PlacementMode.MousePoint;
+            _popup.HorizontalOffset = IsVisible ? -12 : 0;
             _scheduleView = ScheduleView.Today;
             _scheduleDay = -1;
             _scheduleFeedback = "";
             RefreshDesktopSchedule();
             RefreshPopup(false);
             _popup.IsOpen = true;
-            Post("OnOpenPanel");
+            if (IsVisible) Post("OnOpenPanel");
         }
 
         static readonly Brush ScheduleInk = (Brush)new BrushConverter().ConvertFromString("#263440");
@@ -3534,16 +3239,17 @@ namespace UkagakaBangumi
             switch (e.Name)
             {
                 case "OnSecondChange":
+                    TickDesktopVisibility();
                     CheckCompanionImport();
                     TickFocus();
                     if (PanelOpen) CheckScheduleDataFiles();
-                    CheckTestReminder();
-                    TickDesktopVisibility();
+                    if(!FullscreenRemindersPaused)CheckTestReminder();
                     TryPresentReminders(UnixNow());
                     TryStartupNotice();
                     TryChatter();
                     TryDrowsy();
                     TickNotes();
+                    try { AgentTick(); } catch (Exception ex) { Log("agent update: "+ex.GetType().Name); }
                     break;
                 case "OnMinuteChange":
                     TickHolidayLetter(DateTime.Now);
@@ -3575,9 +3281,6 @@ namespace UkagakaBangumi
                     break;
                 case "OnTrayBump":
                     BumpShow(e.Arg, null, 1);
-                    break;
-                case "OnMenuOpen":
-                    if (ChatterCanSpeak && !AmbientDialogueQuiet) SayMenuOpen();
                     break;
                 case "OnBumpRapid":
                     Tickle("bump");
@@ -3673,6 +3376,8 @@ namespace UkagakaBangumi
                 bool active = _portraitRig != null && (_performanceTime.ElapsedMilliseconds - _cueStart < 1400 ||
                     (_typer != null && _typer.IsEnabled) || _speechPrompt != null);
                 int want = active || quietFor < 60 ? 20 : quietFor > 300 ? 0 : 2;
+                if(AssistantActive)want=20;
+                else if(CompanionActive)want=active ? 10 : 2;
                 if (want != _lastWant) { _lastWant = want; Log("fps tier=" + want + " quiet=" + Math.Round(quietFor)); }
 
                 if (want <= 0)
@@ -3757,7 +3462,11 @@ namespace UkagakaBangumi
                 LoadCompanionState(ser, d);
                 LoadDesktopExtras(ser, d);
                 LoadDesktopWindow(ser, d);
+                LoadFullscreenPreferences(d);
                 LoadDesktopActivities(ser, d);
+                LoadAgentOptions(d);
+                object themeKey;
+                _menuTheme = ReadMenuTheme(d.TryGetValue("menu_theme", out themeKey) ? themeKey : null);
                 LoadCompanionPresentation(ser, d);
                 LoadPages(ser,d);
                 Log("state left=" + _savedLeft + " top=" + _savedTop + " lastBoot=" + _lastBootDate + " layer=" + _layer);
@@ -3833,7 +3542,9 @@ namespace UkagakaBangumi
                 { "last_screen", _lastScreen }, { "screen_positions", _screenPositions },
                 { "notes_sort", _notesSort }, { "focus_minutes", _focusMinutes },
                 { "hide_fullscreen", _hideFullscreen }, { "recall_hotkey", _recallKeyEnabled },
-                { "tray_pins", _trayPins }, { "pet_pins", _petPins }, { "recent_quick", _recentQuick }
+                { "agent_codex_mode",_agentModes["codex"] }, { "agent_dsh_mode",_agentModes["dsh"] },
+                { "agent_codex_async",_asyncQuestionsEnabled }, { "agent_long_only",_agentLongOnly }, { "menu_theme", _menuTheme },
+                { "tray_pins", SavedMenuPins(true) }, { "pet_pins", SavedMenuPins(false) }, { "recent_quick", _recentQuick }
             };
             if (!double.IsNaN(Left)) state["left"] = Math.Round(Left, 2);
             else if (_savedLeft != double.MinValue) state["left"] = _savedLeft;
@@ -3851,19 +3562,24 @@ namespace UkagakaBangumi
             if (_lastProgressRevision != null) state["last_progress_revision"] = _lastProgressRevision;
             if (_previousShellName != null) state["previous_shell"] = _previousShellName;
             if (!_scaleFromEnv) state["pet_scale"] = Math.Round(_requestedScale, 2);
+            AddFullscreenPreferences(state);
             SavePeople(state);
             return new JavaScriptSerializer{MaxJsonLength=16*1024*1024}.Serialize(state);
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
+            if(_setupWriting){e.Cancel=true;return;}
             bool saved = SaveState();
             if (!saved && HasPendingRecent) Log("state exit: pending recent lines could not be committed");
+            CloseDeskMenu();
             if (_tray != null) { try { _tray.Visible = false; _tray.Dispose(); } catch { } _tray = null; }
             base.OnClosing(e);
             if (!e.Cancel)
             {
                 _closing = true;
+                StopAgentPipe();
+                EndAgentLine();
                 StopRecentWrites();
                 StopTyping();
                 EndLocalTrack();
@@ -4136,6 +3852,8 @@ namespace UkagakaBangumi
             try
             {
                 WritePetCache("pet-presence.json", new { pid = Process.GetCurrentProcess().Id, at = UnixNow(),
+                    agent_listener = _agentPipe!=null && _agentPipe.Listening,
+                    dsh_plugin = _agentLastSeen.ContainsKey("dsh") && AgentNow()-_agentLastSeen["dsh"]<100000,
                     version = typeof(PetWindow).Assembly.GetName().Version.ToString(3), path = ExePath(), autostart = AutostartPath() });
             }
             catch (Exception ex) { Log("presence: " + ex.Message); }
@@ -4326,7 +4044,7 @@ namespace UkagakaBangumi
         /// <summary>纪念日：一起待满 7 / 30 / 100 / 200 / 365 天各说一次，跨日时检查。</summary>
         void CheckMilestone()
         {
-            if (AmbientQuiet) return;
+            if (AmbientDialogueQuiet) return;
             string first = UV("first_seen", "");
             if (string.IsNullOrEmpty(first))
             {
@@ -4387,6 +4105,7 @@ namespace UkagakaBangumi
         void FinishUndo(string response, string revision)
         {
             _progressUndoPending = false;
+            InvalidateMenuShows();
             var serializer = new JavaScriptSerializer();
             var result = ReadProgressResponse(serializer, response);
             bool ok = result != null && StateValue<bool>(serializer, result, "undone");
@@ -4441,6 +4160,13 @@ namespace UkagakaBangumi
                         {
                             if (RunNodeOnce("tools/build_today.mjs", 15000) == 0)
                                 Dispatcher.BeginInvoke(new Action(CheckTodayFile));
+                        }
+                        // The installer compares the copied library before and after
+                        // the first launch. Never merge a network sync into that copy.
+                        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--after-upgrade") >= 0)
+                        {
+                            Log("autosync deferred for upgrade verification");
+                            return;
                         }
                         string stamp = Path.Combine(_root, "cache", "bgm", "sync-success.json");
                         if (File.Exists(stamp) && (DateTime.Now - File.GetLastWriteTime(stamp)).TotalHours < 12)
@@ -4862,6 +4588,7 @@ namespace UkagakaBangumi
 
         void ShowProgressFeedback(string message, int face, params Choice[] choices)
         {
+            if (_deskMenu != null && _deskMenu.OnProgressPage) return;
             if (IsVisible && !IsHeld) SayWithChoices(new Line(message, face), choices);
             else if (!IsHeld || !AmbientDialogueQuiet) Notify("UkaDesk · 观看进度", message);
         }
@@ -4869,12 +4596,14 @@ namespace UkagakaBangumi
         void ScheduleFeedback(string message)
         {
             _scheduleFeedback = message;
+            MenuProgressChanged(message);
             if (PanelOpen) RefreshPopup();
         }
 
         void ProgressFailed(string id)
         {
             _progressPending.Remove(id);
+            InvalidateMenuShows();
             const string message = "暂时无法确认进度，请核对后再试。";
             ScheduleFeedback(message);
             ShowProgressFeedback(message, 2);
@@ -4905,6 +4634,7 @@ namespace UkagakaBangumi
                 int seen = StateValue<int>(serializer, result, "ep_status");
                 int total = StateValue<int>(serializer, result, "eps");
                 _progressPending.Remove(id);
+                InvalidateMenuShows();
                 _scheduleRevision++;
                 bool finished = StateValue<bool>(serializer, result, "finished");
                 if (_desktopSchedule != null)
@@ -5073,18 +4803,23 @@ namespace UkagakaBangumi
         {
             try
             {
-                var menu = new System.Windows.Forms.ContextMenuStrip();
-                menu.Opening += delegate { PopulateTrayMenu(menu); };
-                PopulateTrayMenu(menu);
-
                 _tray = new System.Windows.Forms.NotifyIcon
                 {
                     Text = "UkaDesk · 伪春菜桌面伙伴",
                     Visible = true,
-                    ContextMenuStrip = menu,
                     Icon = BuildTrayIcon()
                 };
-                _tray.DoubleClick += delegate { ToggleVisibleFromTray(); };
+                _tray.MouseUp += delegate(object sender, System.Windows.Forms.MouseEventArgs e)
+                {
+                    if (e.Button == System.Windows.Forms.MouseButtons.Right)
+                        Dispatcher.BeginInvoke(new Action(() => OpenDeskMenu(true)));
+                };
+                _tray.MouseDoubleClick += delegate(object sender, System.Windows.Forms.MouseEventArgs e)
+                {
+                    if (e.Button != System.Windows.Forms.MouseButtons.Left) return;
+                    CloseDeskMenu();
+                    ToggleVisibleFromTray();
+                };
                 _tray.BalloonTipClicked += delegate
                 {
                     var action = _trayNotificationAction;
@@ -5094,64 +4829,6 @@ namespace UkagakaBangumi
                 Log("tray created");
             }
             catch (Exception ex) { Log("tray failed " + ex.Message); }
-        }
-
-        static System.Windows.Forms.ToolStripMenuItem TrayMenuAction(string id, string label, Action action)
-        {
-            var item = new System.Windows.Forms.ToolStripMenuItem(label) { Name = id };
-            item.Click += delegate { action(); };
-            return item;
-        }
-
-        void PopulateTrayMenu(System.Windows.Forms.ContextMenuStrip menu)
-        {
-            while (menu.Items.Count > 0)
-            {
-                var old = menu.Items[0];
-                menu.Items.RemoveAt(0);
-                old.Dispose();
-            }
-
-            menu.Items.Add(TrayMenuAction("tray-schedule", ScheduleMenuLabel, () => RunQuickAction("schedule")));
-            menu.Items.Add(TrayMenuAction("tray-reminder-center", ReminderCenterMenuLabel, OpenReminderCenter));
-            var quick = new System.Windows.Forms.ToolStripMenuItem(MarkMenuLabel) { Name = "tray-mark" };
-            var shows = ReadMenuShows();
-            foreach (var show in QuickMenuShows(shows))
-            {
-                var item = TrayMenuAction("", MenuShowCaption(show), () => MarkOneFromMenu(show));
-                item.ToolTipText = show.Name;
-                item.Enabled = !_progressUndoPending && _progressPending.Count == 0;
-                quick.DropDownItems.Add(item);
-            }
-            if (shows.Count == 0) quick.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem("还没有在追番剧") { Enabled = false });
-            if (shows.Count > QuickShowLimit)
-                quick.DropDownItems.Add(TrayMenuAction("tray-all-watching", AllWatchingLabel, () => OpenWebPanel("?tab=continue")));
-            menu.Items.Add(quick);
-            var undo = TrayMenuAction("tray-undo-progress", UndoMenuLabel, () => UndoLast());
-            undo.Enabled = CanUndoProgress;
-            menu.Items.Add(undo);
-            menu.Items.Add(TrayMenuAction("tray-appearance", AppearanceMenuLabel, OpenAppearance));
-            menu.Items.Add(TrayMenuAction("tray-pack-library","角色包",OpenPackLibrary));
-            menu.Items.Add(TrayMenuAction("tray-local-player", "动态立绘试演", OpenLocalGallery));
-            menu.Items.Add(TrayMenuAction("tray-recall", RecallMenuLabel, RecallFromTray));
-            var recent = RecentMenuActions(_trayPins);
-            var promoted = new HashSet<string>(_trayPins.Concat(recent));
-            AddTrayQuickItems(menu, recent);
-            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-
-            var viewing = new System.Windows.Forms.ToolStripMenuItem("追番与提醒");
-            viewing.DropDownItems.Add("打开补番清单", null, delegate { OpenWebPanel("?tab=catchup"); });
-            if (!promoted.Contains("web")) viewing.DropDownItems.Add(TrayAction("web"));
-            menu.Items.Add(viewing);
-
-            var desktop = new System.Windows.Forms.ToolStripMenuItem("桌宠设置");
-            desktop.DropDownItems.Add("常用菜单", null, delegate { OpenQuickMenuSettings(); });
-            desktop.DropDownItems.Add(TrayMenuAction("tray-reset-position", "重置桌宠位置", ResetPositionFromMenu));
-            foreach (string key in new[] { "notes", "companion", "focus" })
-                if (!promoted.Contains(key)) desktop.DropDownItems.Add(TrayAction(key));
-            menu.Items.Add(desktop);
-            if (IsVisible) menu.Items.Add("隐藏到托盘", null, delegate { HideToTray(); });
-            menu.Items.Add("退出 UkaDesk", null, delegate { ShowFromTray(); BeginQuit(); });
         }
 
         /// <summary>系统通知：后台时不至于错过，点一下就回到她旁边</summary>
@@ -5167,6 +4844,7 @@ namespace UkagakaBangumi
                 _tray.BalloonTipText = text;
                 _tray.BalloonTipIcon = System.Windows.Forms.ToolTipIcon.Info;
                 _tray.ShowBalloonTip(8000);
+                _agentLastRegularNotice=AgentNow();
                 _trayNotificationAction = onClick;
                 Log("notify " + title + " / " + text);
                 return true;
@@ -5202,15 +4880,19 @@ namespace UkagakaBangumi
 
         void HideToTray()
         {
+            RetireAgentLine();
+            _pendingAgentAlerts.Clear();
             RecordScreenPosition();
+            if (_recallLayerTimer != null) _recallLayerTimer.Stop();
+            if (PanelOpen) _popup.IsOpen = false;
             ResetManualVisibility(false);
-            if (_notesWindow != null) _notesWindow.Close();
             Hide();
             Log("hidden to tray");
         }
 
         void ShowFromTray()
         {
+            if (_recallLayerTimer != null) _recallLayerTimer.Stop();
             ResetManualVisibility(true);
             FitDisplayScale();
             SnapIntoWorkArea();
@@ -5286,13 +4968,21 @@ namespace UkagakaBangumi
 
         void OpenAutostartSettings()
         {
+            if (_startupWindow != null) { BringUtilityForward(_startupWindow); return; }
             StackPanel content;
-            var win = UtilityWindow("UkaDesk · 开机自启", out content);
+            var win = _startupWindow = UtilityWindow("UkaDesk · 开机自启", out content);
+            win.Closed += delegate { _startupWindow = null; };
             var current = ExePath();
             var registered = AutostartPath();
-            UtilityText(content, "自启指向：" + (registered ?? "未开启"), true);
-            UtilityText(content, "当前版本：" + current);
             bool same = string.Equals(registered, current, StringComparison.OrdinalIgnoreCase);
+            UtilityText(content, registered == null ? "开机自启已关闭" :
+                same ? "自启路径与当前版本一致" : "自启路径需要核对", true);
+            var locations = new StackPanel();
+            if (registered != null && !same) UtilityText(locations, "自启路径\n" + registered);
+            UtilityText(locations, "当前程序\n" + current);
+            var card = ToolCard(locations);
+            card.Margin = new Thickness(0,0,0,12);
+            content.Children.Add(card);
             if (registered != null && !same)
                 UtilityText(content, File.Exists(registered) ? "开机会打开另一份 UkaDesk。" : "旧路径已不存在，开机时找不到 UkaDesk。");
             var actions = new WrapPanel();
@@ -5342,6 +5032,7 @@ namespace UkagakaBangumi
             if (_closing) return;
             _closing = true;
             CancelSequence();
+            if (!IsVisible) { Close(); return; }
             // 收尾时如果已经过了 23 点、今天还没道过晚安，就先说 goodnight（一天一次）；否则说常规告别句
             if (!TryGoodnight()) Say(PickFrom("close", null, 0, "记好了。明天见。"));
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2800) };

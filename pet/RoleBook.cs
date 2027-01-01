@@ -61,7 +61,7 @@ namespace UkagakaBangumi
                 if(!Station && PackVoice){
                     var own=StateValue<string>(js,user,"nickname_for_"+_who);
                     if(!String.IsNullOrWhiteSpace(own))_stationAddress=own.Trim();
-                    else if(_stationAddress!=null && (_stationAddress.Trim()=="会長" || _stationAddress.Trim()=="会长"))_stationAddress=null;
+                    else if(_stationAddress!=null && (_stationAddress.Trim()=="邻座" || _stationAddress.Trim()=="邻座"))_stationAddress=null;
                 }
             }catch(Exception ex){Log("role address: "+ex.GetType().Name);}
         }

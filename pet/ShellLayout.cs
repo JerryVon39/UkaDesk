@@ -72,7 +72,7 @@ namespace UkagakaBangumi
         {
             if (_homeSkin != null && _homeSkin.Catalog != null) { UpdateRestingPortrait(); return; }
             if (_drowsyShown || _powerSave || !_idleChatter || (DateTime.Now - _lastTouch).TotalMinutes < 5 ||
-                !ChatterCanSpeak || PanelOpen || (ContextMenu != null && ContextMenu.IsOpen) || AmbientDialogueQuiet) return;
+                !ChatterCanSpeak || PanelOpen || DeskMenuOpen || AmbientDialogueQuiet) return;
             _drowsyShown = true;
             if (HasPlayer) { if (_restPoses) PlayMappedGesture("rest"); return; }
             _faceBeforeDrowsy = _curFace;

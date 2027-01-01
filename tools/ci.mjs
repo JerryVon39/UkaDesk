@@ -54,12 +54,12 @@ function walk(dir, acc = []) {
     if (e.name === 'node_modules' || e.name === 'cache' || e.name === 'dist' || e.name === 'runtime') continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, acc);
-    else if (/\.(mjs|js)$/.test(e.name)) acc.push(p);
+    else if (/\.(mjs|cjs|js)$/.test(e.name)) acc.push(p);
   }
   return acc;
 }
 
-const files = ['server.mjs', ...walk(path.join(ROOT, 'lib')), ...walk(path.join(ROOT, 'tools')), ...walk(path.join(ROOT, 'test')), ...walk(path.join(ROOT, 'panel')), ...walk(path.join(ROOT, 'player'))];
+const files = ['server.mjs', ...walk(path.join(ROOT, 'lib')), ...walk(path.join(ROOT, 'tools')), ...walk(path.join(ROOT, 'test')), ...walk(path.join(ROOT, 'panel')), ...walk(path.join(ROOT, 'player')), ...walk(path.join(ROOT, 'adapters'))];
 const badSyntax = [];
 for (const f of files) {
   const r = run(['--check', f], { allowFail: true });
